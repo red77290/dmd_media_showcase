@@ -7,6 +7,16 @@
 
 ---
 
+## Table of Contents
+
+- [1. Modular Repository Structure](#1-modular-repository-structure)
+- [2. Adding a New Data Source or Fallback in 3 Clean Steps](#2-adding-a-new-data-source-or-fallback-in-3-clean-steps)
+- [3. Mandatory Architectural, Security & Rendering Invariants](#3-mandatory-architectural-security--rendering-invariants)
+- [4. Modifying the Modular WebUI (`app/infrastructure/web/static/`)](#4-modifying-the-modular-webui-appinfrastructurewebstatic)
+- [5. Local Docker Build & Running the Test Suites](#5-local-docker-build--running-the-test-suites)
+
+---
+
 ## 1. Modular Repository Structure
 
 ```text

@@ -22,6 +22,16 @@
 
 ---
 
+## Table of Contents
+
+- [1. Overview & Comparison of the 3 ESP32 Integration Topologies](#1-overview--comparison-of-the-3-esp32-integration-topologies)
+- [2. Dual-Core FreeRTOS Task Choreography & HUB75 DMA Invariants](#2-dual-core-freertos-task-choreography--hub75-dma-invariants)
+- [3. Complete Task Sequencing, Waiting States & Watchdog Recovery](#3-complete-task-sequencing-waiting-states--watchdog-recovery)
+- [4. Production C++ ESP32 Reference Implementations (`MQTT+TCP` Default & Passive UDP `DMDF`)](#4-production-c-esp32-reference-implementations-mqtttcp-default--passive-udp-dmdf)
+- [5. REST & MQTT API Reference: Content Language (`lang`), Search, On-Demand Queue & `FrontendSync`](#5-rest--mqtt-api-reference-content-language-lang-search-on-demand-queue--frontendsync)
+
+---
+
 ## 1. Overview & Comparison of the 3 ESP32 Integration Topologies
 
 ### Model 1 — Client-Driven Multi-Engine DMD (`config_source: "client"`, `MQTT+TCP` Default)

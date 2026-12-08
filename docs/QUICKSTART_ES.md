@@ -7,6 +7,15 @@
 
 ---
 
+## Índice
+
+- [1. Modos de Despliegue](#1-modos-de-despliegue)
+- [2. Panel Web de Administración (`http://dmdmediashowcase.local:8890/`)](#2-panel-web-de-administración-httpdmdmediashowcaselocal8890)
+- [3. Conexión de su DMD (`ArcadeMatrix`, Receptores ESP32 Pasivos y `ArcadeMatrix_RPi`)](#3-conexión-de-su-dmd-arcadematrix-receptores-esp32-pasivos-y-arcadematrix_rpi)
+- [4. Modo Offline Autónomo y Batch Scraper (`7. Batch Scraper & Packs Offline`)](#4-modo-offline-autónomo-y-batch-scraper-7-batch-scraper--packs-offline)
+
+---
+
 ## 1. Modos de Despliegue
 
 ### Modo A: Imagen Docker Oficial Multi-Arch (Linux / Raspberry Pi 4 y 5 / NAS)

@@ -6,6 +6,16 @@ Esta guía está pensada **para cualquier usuario, sin necesidad de conocimiento
 
 ---
 
+## Índice
+
+- [1. Diferencia en 30 segundos: Online vs Offline vs Híbrido](#1-diferencia-en-30-segundos-online-vs-offline-vs-híbrido)
+- [2. ¿Qué hacer exactamente según tu instalación? (4 Recetas Paso a Paso)](#2-qué-hacer-exactamente-según-tu-instalación-4-recetas-paso-a-paso)
+- [3. PC Local, Servidor Docker/NAS o Móvil: ¿cómo se guardan tus archivos?](#3-pc-local-servidor-dockernas-o-móvil-cómo-se-guardan-tus-archivos)
+- [4. Guía Rápida: Dónde copiar las carpetas en la tarjeta MicroSD](#4-guía-rápida-dónde-copiar-las-carpetas-en-la-tarjeta-microsd)
+- [5. Preguntas Frecuentes](#5-preguntas-frecuentes)
+
+---
+
 ## 1. Diferencia en 30 segundos: Online vs Offline vs Híbrido
 
 Imagina tu pantalla LED **ArcadeMatrix** (ESP32, ESP32-S3 o Raspberry Pi) como un televisor:

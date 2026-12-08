@@ -7,6 +7,16 @@
 
 ---
 
+## Índice
+
+- [1. Arquitectura Hexagonal / DDD Modular en Capas](#1-arquitectura-hexagonal--ddd-modular-en-capas)
+- [2. Bloques Genéricos y Reutilizables](#2-bloques-genéricos-y-reutilizables)
+- [3. Cadena Multifuente Componible, Agregación Cruzada y Consolidación de Referenciales](#3-cadena-multifuente-componible-agregación-cruzada-y-consolidación-de-referenciales)
+- [4. Streaming Unificado Sin Pérdidas `MQTT + TCP` (`codec=dmdz2`), Pipelining `N+1` y UDP Pasivo `DMDF`](#4-streaming-unificado-sin-pérdidas-mqtt--tcp-codecdmdz2-pipelining-n1-y-udp-pasivo-dmdf)
+- [Pipeline Batch Scraper GIF `RGB888` en Streaming y Paquetes Offline](#pipeline-batch-scraper-gif-rgb888-en-streaming-y-paquetes-offline)
+
+---
+
 ## 1. Arquitectura Hexagonal / DDD Modular en Capas
 
 El servidor aplica una estricta **Arquitectura Hexagonal (Puertos y Adaptadores) y Domain-Driven Design (DDD)** cuyas reglas de dependencia hacia el interior y límites de tamaño se validan automáticamente mediante `tests/test_architecture_ddd_fitness.py`:

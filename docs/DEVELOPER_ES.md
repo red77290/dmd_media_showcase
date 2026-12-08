@@ -7,6 +7,16 @@
 
 ---
 
+## Índice
+
+- [1. Estructura Modular del Repositorio](#1-estructura-modular-del-repositorio)
+- [2. Añadir una Nueva Fuente de Datos o Respaldo en 3 Pasos Limpios](#2-añadir-una-nueva-fuente-de-datos-o-respaldo-en-3-pasos-limpios)
+- [3. Invariantes Arquitectónicos, de Seguridad y Renderizado](#3-invariantes-arquitectónicos-de-seguridad-y-renderizado)
+- [4. Evolución de la WebUI Modular (`app/infrastructure/web/static/`)](#4-evolución-de-la-webui-modular-appinfrastructurewebstatic)
+- [5. Compilación Docker Local y Ejecución de Pruebas](#5-compilación-docker-local-y-ejecución-de-pruebas)
+
+---
+
 ## 1. Estructura Modular del Repositorio
 
 ```text

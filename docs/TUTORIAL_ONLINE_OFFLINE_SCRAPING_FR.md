@@ -6,6 +6,16 @@ Ce guide est conçu **pour tout le monde, sans aucune connaissance informatique 
 
 ---
 
+## Sommaire
+
+- [1. Comprendre la différence en 30 secondes : Online vs Offline vs Hybride](#1-comprendre-la-différence-en-30-secondes--online-vs-offline-vs-hybride)
+- [2. Quoi faire exactement selon votre cas ? (4 Recettes Pas-à-Pas)](#2-quoi-faire-exactement-selon-votre-cas--4-recettes-pas-à-pas)
+- [3. PC Local, Serveur Docker/NAS ou Smartphone : comment sont enregistrés les fichiers ?](#3-pc-local-serveur-dockernas-ou-smartphone--comment-sont-enregistrés-les-fichiers-)
+- [4. Aide-Mémoire : Où copier les dossiers sur la carte MicroSD ?](#4-aide-mémoire--où-copier-les-dossiers-sur-la-carte-microsd-)
+- [5. Questions Fréquentes des Utilisateurs](#5-questions-fréquentes-des-utilisateurs)
+
+---
+
 ## 1. Comprendre la différence en 30 secondes : Online vs Offline vs Hybride
 
 Imaginez votre écran LED **ArcadeMatrix** (ESP32, ESP32-S3 ou Raspberry Pi) comme un téléviseur :

@@ -6,6 +6,16 @@ This guide is written **for everyday users with zero technical or computer backg
 
 ---
 
+## Table of Contents
+
+- [1. Online vs Offline vs Hybrid in 30 Seconds](#1-online-vs-offline-vs-hybrid-in-30-seconds)
+- [2. What Should I Do for My Setup? (4 Step-by-Step Recipes)](#2-what-should-i-do-for-my-setup-4-step-by-step-recipes)
+- [3. Local PC, Docker/NAS Server, or Smartphone: How Files Reach Your Device](#3-local-pc-dockernas-server-or-smartphone-how-files-reach-your-device)
+- [4. Quick Reference: Where to Drop Folders on Your MicroSD Card](#4-quick-reference-where-to-drop-folders-on-your-microsd-card)
+- [5. Frequently Asked Questions](#5-frequently-asked-questions)
+
+---
+
 ## 1. Online vs Offline vs Hybrid in 30 Seconds
 
 Think of your **ArcadeMatrix** LED display (ESP32, ESP32-S3, or Raspberry Pi) like a TV:
