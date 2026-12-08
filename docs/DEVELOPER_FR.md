@@ -7,6 +7,16 @@
 
 ---
 
+## Sommaire
+
+- [1. Structure Modulaire du Dépôt](#1-structure-modulaire-du-dépôt)
+- [2. Ajouter une Nouvelle Source ou un Fallback en 3 Étapes Simples](#2-ajouter-une-nouvelle-source-ou-un-fallback-en-3-étapes-simples)
+- [3. Invariants Architecturaux, Sécurité & Rendu Obligatoires](#3-invariants-architecturaux-sécurité--rendu-obligatoires)
+- [4. Faire Évoluer le WebUI Modulaire (`app/infrastructure/web/static/`)](#4-faire-évoluer-le-webui-modulaire-appinfrastructurewebstatic)
+- [5. Build Docker Local & Exécution des Tests](#5-build-docker-local--exécution-des-tests)
+
+---
+
 ## 1. Structure Modulaire du Dépôt
 
 ```text

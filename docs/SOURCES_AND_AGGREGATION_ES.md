@@ -7,6 +7,17 @@
 
 ---
 
+## Índice
+
+- [1. Filosofía Cero-Configuración y Bóveda Cifrada de 3 Niveles](#1-filosofía-cero-configuración-y-bóveda-cifrada-de-3-niveles)
+- [2. Tabla Completa de las 11 Fuentes Multimedia, Obligaciones y Restricciones](#2-tabla-completa-de-las-11-fuentes-multimedia-obligaciones-y-restricciones)
+- [3. En Detalle: Clave Dev (`devid`) vs. Cuenta de Jugador (`ssid`) en ScreenScraper](#3-en-detalle-clave-dev-devid-vs-cuenta-de-jugador-ssid-en-screenscraper)
+- [4. Cadena de Respaldo, Inversión de Roles y Variación de Resultados / Vídeos](#4-cadena-de-respaldo-inversión-de-roles-y-variación-de-resultados--vídeos)
+- [5. Cómo Funciona la Fusión entre Fuentes (`enrich_missing` vs. `fallback_only`)](#5-cómo-funciona-la-fusión-entre-fuentes-enrich_missing-vs-fallback_only)
+- [6. Cómo Personalizar Fuentes y Claves en Vivo (Sin Reiniciar)](#6-cómo-personalizar-fuentes-y-claves-en-vivo-sin-reiniciar)
+
+---
+
 ## 1. Filosofía Cero-Configuración y Bóveda Cifrada de 3 Niveles
 
 **DMD Media Showcase Server funciona al 100 % listo para usar sin ninguna configuración obligatoria.** No necesita crear cuentas de desarrollador, solicitar claves API ni editar archivos `.env` para empezar a transmitir Juegos Retro, Películas, Series de TV y Anime en su matriz LED HUB75.

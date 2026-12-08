@@ -7,6 +7,16 @@
 
 ---
 
+## Table of Contents
+
+- [1. Modular Hexagonal / DDD Layered Architecture](#1-modular-hexagonal--ddd-layered-architecture)
+- [2. Generic & Reusable Building Blocks](#2-generic--reusable-building-blocks)
+- [3. Composable Multi-Source Chain, Cross-Source Aggregation & Referential Consolidation](#3-composable-multi-source-chain-cross-source-aggregation--referential-consolidation)
+- [4. Unified Lossless `MQTT + TCP` Streaming (`codec=dmdz2`), `N+1` Pipelining & Passive UDP `DMDF`](#4-unified-lossless-mqtt--tcp-streaming-codecdmdz2-n1-pipelining--passive-udp-dmdf)
+- [Streaming `RGB888` GIF Batch Scraper & Offline Pack Pipeline](#streaming-rgb888-gif-batch-scraper--offline-pack-pipeline)
+
+---
+
 ## 1. Modular Hexagonal / DDD Layered Architecture
 
 The server enforces a strict **Hexagonal (Ports & Adapters) and Domain-Driven Design (DDD)** architecture with inward-only dependencies verified mechanically by `tests/test_architecture_ddd_fitness.py`:

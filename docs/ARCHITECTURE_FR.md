@@ -7,6 +7,16 @@
 
 ---
 
+## Sommaire
+
+- [1. Architecture Hexagonale / DDD Modulaire en Couches](#1-architecture-hexagonale--ddd-modulaire-en-couches)
+- [2. Briques Génériques & Réutilisables](#2-briques-génériques--réutilisables)
+- [3. Chaîne Multi-Sources Composable, Agrégation Inter-Sources & Consolidation des Référentiels](#3-chaîne-multi-sources-composable-agrégation-inter-sources--consolidation-des-référentiels)
+- [4. Streaming Unifié Sans Perte `MQTT + TCP` (`codec=dmdz2`), Pipelining `N+1` & UDP Passif `DMDF`](#4-streaming-unifié-sans-perte-mqtt--tcp-codecdmdz2-pipelining-n1--udp-passif-dmdf)
+- [Pipeline Batch Scraper GIF `RGB888` en Streaming & Packs Offline](#pipeline-batch-scraper-gif-rgb888-en-streaming--packs-offline)
+
+---
+
 ## 1. Architecture Hexagonale / DDD Modulaire en Couches
 
 Le serveur applique une **Architecture Hexagonale (Ports & Adapters) et Domain-Driven Design (DDD)** stricte dont l'isolation des couches et les budgets de taille sont vérifiés automatiquement par `tests/test_architecture_ddd_fitness.py` :

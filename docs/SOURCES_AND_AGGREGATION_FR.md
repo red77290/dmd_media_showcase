@@ -7,6 +7,17 @@
 
 ---
 
+## Sommaire
+
+- [1. Philosophie Zéro-Configuration & Coffre d'Identifiants Chiffré à 3 Niveaux](#1-philosophie-zéro-configuration--coffre-didentifiants-chiffré-à-3-niveaux)
+- [2. Tableau Complet des 11 Sources Média, Obligations & Contraintes](#2-tableau-complet-des-11-sources-média-obligations--contraintes)
+- [3. Zoom sur ScreenScraper : Clé Développeur (`devid`) vs Compte Joueur (`ssid`)](#3-zoom-sur-screenscraper--clé-développeur-devid-vs-compte-joueur-ssid)
+- [4. Fallback Multi-Sources, Inversion des Rôles & Variation des Résultats / Vidéos](#4-fallback-multi-sources-inversion-des-rôles--variation-des-résultats--vidéos)
+- [5. Fonctionnement de la Fusion Inter-Sources (`enrich_missing` vs `fallback_only`)](#5-fonctionnement-de-la-fusion-inter-sources-enrich_missing-vs-fallback_only)
+- [6. Personnaliser les Sources & les Clés en Direct (Zéro Redémarrage)](#6-personnaliser-les-sources--les-clés-en-direct-zéro-redémarrage)
+
+---
+
 ## 1. Philosophie Zéro-Configuration & Coffre d'Identifiants Chiffré à 3 Niveaux
 
 **DMD Media Showcase Server fonctionne à 100 % clé en main sans aucune configuration obligatoire.** Vous n'avez besoin de créer aucun compte développeur, de générer aucune clé API ni d'éditer le moindre fichier `.env` pour diffuser immédiatement des Jeux Rétro, Films, Séries TV et Anime sur votre matrice LED HUB75.

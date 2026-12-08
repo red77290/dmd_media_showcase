@@ -7,6 +7,17 @@
 
 ---
 
+## Table of Contents
+
+- [1. Zero-Configuration Philosophy & 3-Tier Encrypted Credential Vault](#1-zero-configuration-philosophy--3-tier-encrypted-credential-vault)
+- [2. Complete Matrix of All 11 Media Sources, Obligations & Constraints](#2-complete-matrix-of-all-11-media-sources-obligations--constraints)
+- [3. Deep Dive: ScreenScraper Developer Key vs. Player Account (`ssid`)](#3-deep-dive-screenscraper-developer-key-vs-player-account-ssid)
+- [4. Fallback Chains, Role Inversion & Customizing Visual / Video Results](#4-fallback-chains-role-inversion--customizing-visual--video-results)
+- [5. How Cross-Source Merging Works (`enrich_missing` vs. `fallback_only`)](#5-how-cross-source-merging-works-enrich_missing-vs-fallback_only)
+- [6. How to Customize Sources & Keys Live (Zero Restart)](#6-how-to-customize-sources--keys-live-zero-restart)
+
+---
+
 ## 1. Zero-Configuration Philosophy & 3-Tier Encrypted Credential Vault
 
 **DMD Media Showcase Server works 100% out-of-the-box with zero manual setup.** You do not need to create developer accounts, generate API keys, or edit `.env` files to start streaming Games, Movies, TV Series, and Anime to your HUB75 LED matrix.

@@ -22,6 +22,16 @@
 
 ---
 
+## Índice
+
+- [1. Visión General y Comparación de las 3 Topologías de Integración ESP32](#1-visión-general-y-comparación-de-las-3-topologías-de-integración-esp32)
+- [2. Coreografía FreeRTOS de Doble Núcleo e Invariantes DMA HUB75](#2-coreografía-freertos-de-doble-núcleo-e-invariantes-dma-hub75)
+- [3. Secuenciación Completa de Tareas, Estados de Espera y Recuperación por Watchdog](#3-secuenciación-completa-de-tareas-estados-de-espera-y-recuperación-por-watchdog)
+- [4. Implementaciones C++ ESP32 de Referencia (`MQTT+TCP` por defecto y UDP Pasivo `DMDF`)](#4-implementaciones-c-esp32-de-referencia-mqtttcp-por-defecto-y-udp-pasivo-dmdf)
+- [5. Referencia API REST y MQTT: Idioma (`lang`), Búsqueda Filtrada, Cola Bajo Demanda y `FrontendSync`](#5-referencia-api-rest-y-mqtt-idioma-lang-búsqueda-filtrada-cola-bajo-demanda-y-frontendsync)
+
+---
+
 ## 1. Visión General y Comparación de las 3 Topologías de Integración ESP32
 
 ### Modelo 1 — DMD Multimotor Controlado por el Cliente (`config_source: "client"`, `MQTT+TCP` por defecto)
