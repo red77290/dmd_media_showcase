@@ -30,29 +30,44 @@ router = APIRouter()
 logger = logging.getLogger("dmd_showcase.http.stream")
 
 
-async def _resolve_dmdz_sibling_nonblocking(raw_stream_path: Path) -> Optional[Path]:
+async def _resolve_dmdz_sibling_nonblocking(
+    raw_stream_path: Path,
+    metadata: Optional[Any] = None,
+) -> Optional[Path]:
     """
     Return an up-to-date lossless `.dmdz2.stream` sibling without blocking `uvicorn`'s main-process GIL.
     """
+    from app.domain.dmd_media_metadata import DMDM_TRAILER_READ_WINDOW, extract_render_sig_from_bytes
+
     try:
         dest = dmdz_sibling_path(raw_stream_path)
         if dest.exists() and dest.stat().st_mtime >= raw_stream_path.stat().st_mtime:
-            return dest
+            if metadata is None:
+                return dest
+            fsize = dest.stat().st_size
+            with dest.open("rb") as df:
+                if fsize > DMDM_TRAILER_READ_WINDOW:
+                    df.seek(fsize - DMDM_TRAILER_READ_WINDOW)
+                tail = df.read(DMDM_TRAILER_READ_WINDOW)
+            if extract_render_sig_from_bytes(tail) == metadata.sig:
+                return dest
     except OSError:
         return None
 
     loop = asyncio.get_running_loop()
     exec_pool = batch_manager.shared_executor()
+    meta_dict = metadata.to_compact_dict() if metadata is not None else None
     try:
         out_str = await loop.run_in_executor(
             exec_pool,
             encode_dmdz_sibling_worker_task,
             str(raw_stream_path),
             settings.worker_nice_increment,
+            meta_dict,
         )
         return Path(out_str) if out_str else None
     except BrokenProcessPool:
-        return ensure_dmdz_sibling(raw_stream_path)
+        return ensure_dmdz_sibling(raw_stream_path, metadata=metadata)
 
 
 @router.post("/api/v1/{domain}/config", tags=["Consume-Once Protocol"])
@@ -239,11 +254,22 @@ async def stream_consume_once_sequence(
         co.state.client_transports[claim_slot] = "MQTT+TCP"
     co.state.client_last_seen[claim_slot] = time.time()
 
+    from app.domain.dmd_media_metadata import DmdMediaMetadata
+    from app.domain.entities import FilterCriteria
+
+    raw_meta = pkg.files_map.get("media_metadata") if isinstance(pkg.files_map, dict) else None
+    pkg_meta = DmdMediaMetadata.from_dict(raw_meta) if isinstance(raw_meta, dict) else None
+    if pkg_meta is None:
+        slot_cfg = co.state.client_configs.get(claim_slot)
+        slot_crit = slot_cfg[1] if isinstance(slot_cfg, tuple) and len(slot_cfg) >= 2 else FilterCriteria(
+            lang=str(getattr(pkg.card, "lang", "") or "fr")
+        )
+        pkg_meta = DmdMediaMetadata.from_criteria(pkg.geometry, slot_crit)
     stream_path = pkg.unified_stream_path
     file_size = stream_path.stat().st_size
     norm_codec = codec.strip().lower()
     if norm_codec == DMDZ_CODEC_ID and file_size > 16:
-        dmdz_path = await _resolve_dmdz_sibling_nonblocking(stream_path)
+        dmdz_path = await _resolve_dmdz_sibling_nonblocking(stream_path, metadata=pkg_meta)
         if dmdz_path is not None and dmdz_path.exists():
             stream_path = dmdz_path
             file_size = dmdz_path.stat().st_size
@@ -278,6 +304,7 @@ async def stream_consume_once_sequence(
         "Content-Length": str(file_size),
         "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
         "X-DMD-Consume-Once": "1",
+        "X-DMD-Media-Sig": pkg_meta.sig,
     }
     if stream_path != pkg.unified_stream_path and norm_codec == DMDZ_CODEC_ID:
         headers["X-DMD-Codec"] = DMDZ_CODEC_ID

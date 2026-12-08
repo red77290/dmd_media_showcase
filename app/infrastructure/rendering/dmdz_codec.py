@@ -383,23 +383,48 @@ def encode_dmdz_bytes(
 def encode_dmdz_file(
     raw_stream_path: Path,
     dest_path: Optional[Path] = None,
+    metadata: Optional["DmdMediaMetadata"] = None,
 ) -> Path:
     """Writes the lossless `.dmdz2.stream` sibling of a raw `DMDS` stream atomically and returns its path."""
+    from app.domain.dmd_media_metadata import append_dmdz_metadata_trailer
+
     dest = dest_path or dmdz_sibling_path(raw_stream_path)
     data = encode_dmdz_bytes(raw_stream_path.read_bytes())
+    if metadata is not None:
+        data = append_dmdz_metadata_trailer(data, metadata)
     tmp = dest.with_name(dest.name + ".tmp")
     tmp.write_bytes(data)
     tmp.replace(dest)
     return dest
 
 
-def ensure_dmdz_sibling(raw_stream_path: Path) -> Optional[Path]:
-    """Returns an up-to-date `.dmdz2.stream` sibling, encoding on demand if missing or stale."""
+def ensure_dmdz_sibling(
+    raw_stream_path: Path,
+    metadata: Optional["DmdMediaMetadata"] = None,
+) -> Optional[Path]:
+    """Returns an up-to-date `.dmdz2.stream` sibling (with optional `DMDM` trailer), encoding if missing/stale."""
+    from app.domain.dmd_media_metadata import (
+        DMDM_TRAILER_READ_WINDOW,
+        append_dmdz_metadata_trailer,
+        extract_render_sig_from_bytes,
+    )
+
     try:
         dest = dmdz_sibling_path(raw_stream_path)
         if dest.exists() and dest.stat().st_mtime >= raw_stream_path.stat().st_mtime:
+            if metadata is not None:
+                fsize = dest.stat().st_size
+                with dest.open("rb") as df:
+                    if fsize > DMDM_TRAILER_READ_WINDOW:
+                        df.seek(fsize - DMDM_TRAILER_READ_WINDOW)
+                    tail = df.read(DMDM_TRAILER_READ_WINDOW)
+                if extract_render_sig_from_bytes(tail) != metadata.sig:
+                    updated = append_dmdz_metadata_trailer(dest.read_bytes(), metadata)
+                    tmp = dest.with_name(dest.name + ".meta.tmp")
+                    tmp.write_bytes(updated)
+                    tmp.replace(dest)
             return dest
-        return encode_dmdz_file(raw_stream_path, dest)
+        return encode_dmdz_file(raw_stream_path, dest, metadata=metadata)
     except (OSError, ValueError):
         return None
 

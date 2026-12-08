@@ -4375,6 +4375,15 @@
             "title": "Palette Mode",
             "default": "per_scene_rgb888"
           },
+          "output_format": {
+            "type": "string",
+            "enum": [
+              "gif",
+              "dmdz"
+            ],
+            "title": "Output Format",
+            "default": "gif"
+          },
           "reject_threshold": {
             "type": "integer",
             "maximum": 95.0,
@@ -5403,6 +5412,19 @@
               }
             ],
             "title": "Color Boost"
+          },
+          "if_none_match_sig": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "If None Match Sig",
+            "description": "Optional 12-hex render signature read from the DMD's local MicroSD file; returns status='not_modified' immediately when up-to-date."
           }
         },
         "type": "object",
@@ -6067,6 +6089,11 @@
             "title": "Include Marquee Png Companion",
             "default": true
           },
+          "override_existing": {
+            "type": "boolean",
+            "title": "Override Existing",
+            "default": false
+          },
           "preset": {
             "type": "string",
             "enum": [
@@ -6102,6 +6129,13 @@
             "type": "array",
             "maxItems": 50000,
             "title": "Existing Relpaths"
+          },
+          "existing_signatures": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Existing Signatures"
           },
           "gamelist_files": {
             "items": {

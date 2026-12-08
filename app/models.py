@@ -663,6 +663,11 @@ class QueueAddRequest(BaseModel):
     video_fps: Optional[int] = Field(default=None, ge=6, le=60)
     video_mode: Optional[str] = None
     color_boost: Optional[Union[str, bool]] = None
+    if_none_match_sig: Optional[str] = Field(
+        default=None,
+        max_length=32,
+        description="Optional 12-hex render signature read from the DMD's local MicroSD file; returns status='not_modified' immediately when up-to-date.",
+    )
 
 
 class QueueItemModel(BaseModel):

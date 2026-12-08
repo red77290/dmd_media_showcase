@@ -55,26 +55,77 @@ async function writeTextFile(dirHandle, filename, textContent) {
   await wr.close();
 }
 
-async function scanExistingGifsRecursive(dirHandle, prefix = '', maxDepth = 3, out = []) {
-  if (maxDepth < 0 || out.length >= 45000) return out;
+async function removeRelpathIfExists(rootHandle, relpath) {
+  const norm = String(relpath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!norm) return;
+  const slashIdx = norm.lastIndexOf('/');
+  const relDir = slashIdx >= 0 ? norm.slice(0, slashIdx) : '';
+  const filename = slashIdx >= 0 ? norm.slice(slashIdx + 1) : norm;
+  if (!filename) return;
+  try {
+    let cur = rootHandle;
+    if (relDir) {
+      for (const seg of relDir.split('/')) {
+        if (!seg || seg === '.') continue;
+        cur = await cur.getDirectoryHandle(seg, { create: false });
+      }
+    }
+    await cur.removeEntry(filename);
+  } catch (_) {}
+}
+
+function extractEmbeddedSigFromSlice(byteBuf) {
+  try {
+    const txt = new TextDecoder('latin1').decode(byteBuf);
+    const idx = txt.indexOf('DMDMETA:{');
+    if (idx < 0) return '';
+    const jsonStart = idx + 8;
+    const jsonEnd = txt.indexOf('}', jsonStart);
+    if (jsonEnd < 0 || jsonEnd - jsonStart > 1024) return '';
+    const parsed = JSON.parse(txt.slice(jsonStart, jsonEnd + 1));
+    return parsed && typeof parsed.sig === 'string' ? parsed.sig.trim().toLowerCase() : '';
+  } catch (_) {
+    return '';
+  }
+}
+
+async function readEmbeddedMediaSig(entry, lowerName) {
+  try {
+    if (typeof entry.getFile !== 'function') return '';
+    const file = await entry.getFile();
+    if (!file || typeof file.slice !== 'function' || file.size < 20) return '';
+    const blob = lowerName.endsWith('.dmdz')
+      ? file.slice(Math.max(0, file.size - 384), file.size)
+      : file.slice(0, Math.min(file.size, 1024));
+    return extractEmbeddedSigFromSlice(await blob.arrayBuffer());
+  } catch (_) {
+    return '';
+  }
+}
+
+async function scanExistingGifsRecursive(dirHandle, prefix = '', maxDepth = 3, out = [], outSigs = {}) {
+  if (maxDepth < 0 || out.length >= 45000) return { out, outSigs };
   for await (const [name, entry] of dirHandle.entries()) {
     if (!name || name.startsWith('.')) continue;
     const rel = prefix ? `${prefix}/${name}` : name;
     if (entry.kind === 'file') {
-      if (name.toLowerCase().endsWith('.gif')) {
+      const lower = name.toLowerCase();
+      if (lower.endsWith('.gif') || lower.endsWith('.dmdz')) {
         out.push(rel);
+        const sig = await readEmbeddedMediaSig(entry, lower);
+        if (sig) outSigs[rel] = sig;
       }
     } else if (entry.kind === 'directory' && maxDepth > 0) {
-      await scanExistingGifsRecursive(entry, rel, maxDepth - 1, out);
+      await scanExistingGifsRecursive(entry, rel, maxDepth - 1, out, outSigs);
     }
   }
-  return out;
+  return { out, outSigs };
 }
 
 async function loadExistingFolderIndexSet(dirHandle) {
   const set = new Set();
   for await (const [name, entry] of dirHandle.entries()) {
-    if (entry.kind === 'file' && !name.startsWith('._') && /\.(gif|png|raw)$/i.test(name)) {
+    if (entry.kind === 'file' && !name.startsWith('._') && /\.(gif|dmdz|png|raw)$/i.test(name)) {
       set.add(name);
     }
   }
@@ -183,6 +234,9 @@ async function runContinuousStreamConsumer(cfg) {
             if (gifResp.ok) {
               const gifBuf = await gifResp.arrayBuffer();
               await writeBytesToRelpath(dirHandle, item.relpath, gifBuf);
+              if (item.superseded_relpath && item.superseded_relpath !== item.relpath) {
+                await removeRelpathIfExists(dirHandle, item.superseded_relpath);
+              }
 
               if (item.companion_relpath) {
                 const compUrl = `${baseUrl}/api/v1/batch-scraper/jobs/${encodeURIComponent(jobId)}/artifacts/${seq}?kind=companion`;
@@ -269,11 +323,12 @@ if (IS_DEDICATED_WORKER) {
     }
     if (msg.type === 'SCAN_DIR') {
       try {
-        const existing = await scanExistingGifsRecursive(msg.dirHandle, '', 3, []);
+        const scanned = await scanExistingGifsRecursive(msg.dirHandle, '', 3, [], {});
         self.postMessage({
           type: 'SCAN_RESULT',
           folderName: msg.dirHandle ? msg.dirHandle.name : '',
-          existingRelpaths: existing
+          existingRelpaths: scanned.out,
+          existingSignatures: scanned.outSigs
         });
       } catch (err) {
         self.postMessage({

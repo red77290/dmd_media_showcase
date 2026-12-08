@@ -43,10 +43,14 @@ _download_bytes = default_http_download_bytes
 def encode_dmdz_sibling_worker_task(
     raw_stream_path_str: str,
     nice_inc: int = 10,
+    metadata_dict: Optional[Dict[str, object]] = None,
 ) -> Optional[str]:
     """Pickleable `ProcessPoolExecutor` entrypoint isolating DMDZ v2 encoding away from `uvicorn`'s GIL."""
+    from app.domain.dmd_media_metadata import DmdMediaMetadata
+
     _apply_worker_nice(nice_inc, 1)
-    dest = ensure_dmdz_sibling(Path(raw_stream_path_str))
+    meta = DmdMediaMetadata.from_dict(metadata_dict) if isinstance(metadata_dict, dict) else None
+    dest = ensure_dmdz_sibling(Path(raw_stream_path_str), metadata=meta)
     return str(dest) if dest is not None else None
 
 
@@ -57,12 +61,15 @@ def finalize_unified_stream_worker_task(
     height: int,
     fps: int,
     worker_nice_increment: int = 10,
+    metadata_dict: Optional[Dict[str, object]] = None,
 ) -> Tuple[int, float, List[Dict[str, object]], int, bool]:
     """Pickleable `ProcessPoolExecutor` entrypoint merging `DMDS` chapters + pre-encoding `DMDZ`."""
     from app.infrastructure.transcoder.dmd_converter_adapter import finalize_unified_stream_sync
 
     _apply_worker_nice(worker_nice_increment, 1)
-    return finalize_unified_stream_sync(labeled_stream_specs, out_stream_path_str, width, height, fps)
+    return finalize_unified_stream_sync(
+        labeled_stream_specs, out_stream_path_str, width, height, fps, metadata_dict=metadata_dict
+    )
 
 
 __all__ = [

@@ -476,15 +476,17 @@ class BatchScraperService:
         filename: str,
         companion_relpath: str,
         export_marquee_png: bool,
+        superseded_relpath: str = "",
     ) -> None:
         cfg = ctx.job.meta
+        eff_enc = replace(cfg.encoding, output_format=cfg.effective_output_format())
         token = uuid.uuid4().hex[:10]
         scratch_dir = self.artifact_queue.create_worker_scratch_dir(ctx.job.job_id, token)
         try:
             composed = await self.composer.compose_candidate_gif(
                 candidate=cand,
                 chapters=cfg.chapters,
-                encoding=cfg.encoding,
+                encoding=eff_enc,
                 work_dir=scratch_dir,
                 job_id=ctx.job.job_id,
                 export_marquee_png=export_marquee_png,
@@ -493,7 +495,7 @@ class BatchScraperService:
                 return
             if composed is None or not composed.gif_path.exists():
                 async with ctx.cond:
-                    ctx.job.record_failure(f"No valid GIF produced for '{cand.title}'")
+                    ctx.job.record_failure(f"No valid media produced for '{cand.title}'")
                     ctx.cond.notify_all()
                 return
 
@@ -504,6 +506,7 @@ class BatchScraperService:
                 or cand.subtitle
                 or ""
             )
+            mtype = "application/octet-stream" if filename.lower().endswith(".dmdz") else "image/gif"
             async with ctx.cond:
                 if ctx.job.status == "cancelled":
                     return
@@ -512,13 +515,14 @@ class BatchScraperService:
                     rel_dir=rel_dir,
                     filename=filename,
                     size_bytes=composed.size_bytes,
-                    media_type="image/gif",
+                    media_type=mtype,
                     title=cand.title,
                     system=raw_sys,
                     genre=raw_gen,
                     duration_s=composed.duration_s,
                     companion_relpath=eff_comp_rel,
                     companion_size_bytes=composed.marquee_size_bytes if eff_comp_rel else 0,
+                    superseded_relpath=superseded_relpath,
                 )
                 self.artifact_queue.stage_completed_artifact(
                     job_id=ctx.job.job_id,
@@ -547,15 +551,27 @@ class BatchScraperService:
             self._persist_jobs_state()
 
     async def _run_job_supervisor(self, ctx: _ActiveJobContext) -> None:
+        from app.application.sync_metadata_policy import BatchExistingMediaIndex
+
         cfg = ctx.job.meta
         is_tate = cfg.encoding.is_tate
-        existing_set = {_normalize_relpath_key(p) for p in (cfg.existing_relpaths or frozenset())}
+        target_sig = cfg.target_render_signature()
+        existing_idx = BatchExistingMediaIndex(
+            existing_relpaths=tuple(cfg.existing_relpaths or frozenset()),
+            existing_signatures=cfg.existing_signatures,
+            cross_format_showcase=(cfg.mode == "recalbox_gamelist"),
+        )
         already_done_in_job = {_normalize_relpath_key(p) for p in ctx.job.completed_relpaths}
         in_flight_tasks: Set[asyncio.Task[None]] = set()
-        used_relpaths: Set[str] = set(existing_set) | already_done_in_job
+        used_relpaths: Set[str] = (
+            set(already_done_in_job)
+            if cfg.override_existing
+            else (set(existing_idx.exact_paths) | already_done_in_job)
+        )
 
         try:
             if cfg.mode == "recalbox_gamelist":
+                out_ext = ".dmdz" if cfg.effective_output_format() == "dmdz" else ".gif"
                 queue_entries = list(ctx.gamelist_entries)
                 idx = 0
                 while idx < len(queue_entries):
@@ -576,13 +592,16 @@ class BatchScraperService:
 
                         entry = queue_entries[idx]
                         idx += 1
-                        sc_dir, gif_name, px_dir = FolderNamingPolicy.resolve_offline_showcase_paths(
-                            entry.system, entry.rom_stem, is_tate=is_tate
+                        sc_dir, media_name, px_dir = FolderNamingPolicy.resolve_offline_showcase_paths(
+                            entry.system, entry.rom_stem, is_tate=is_tate, ext=out_ext
                         )
-                        target_rel = _normalize_relpath_key(f"{sc_dir}/{gif_name}")
+                        target_rel = _normalize_relpath_key(f"{sc_dir}/{media_name}")
                         if target_rel in already_done_in_job:
                             continue
-                        if target_rel in existing_set:
+                        should_skip, superseded_rel = existing_idx.evaluate(
+                            target_rel, cfg.override_existing, target_sig
+                        )
+                        if should_skip:
                             ctx.job.record_skipped_existing(1)
                             ctx.cond.notify_all()
                             continue
@@ -596,6 +615,7 @@ class BatchScraperService:
                         r_dir: str,
                         f_name: str,
                         p_dir: str,
+                        sup_rel: str,
                     ) -> None:
                         cand = await self._resolve_gamelist_candidate(ge, cfg)
                         comp_rel = (
@@ -610,9 +630,12 @@ class BatchScraperService:
                             filename=f_name,
                             companion_relpath=comp_rel,
                             export_marquee_png=cfg.include_marquee_png_companion,
+                            superseded_relpath=sup_rel,
                         )
 
-                    t = asyncio.create_task(_gamelist_worker(entry, sc_dir, gif_name, px_dir))
+                    t = asyncio.create_task(
+                        _gamelist_worker(entry, sc_dir, media_name, px_dir, superseded_rel)
+                    )
                     in_flight_tasks.add(t)
                     t.add_done_callback(in_flight_tasks.discard)
 
@@ -711,7 +734,10 @@ class BatchScraperService:
 
                     if norm_target in already_done_in_job:
                         continue
-                    if norm_target in existing_set:
+                    should_skip_rnd, _ = existing_idx.evaluate(
+                        norm_target, cfg.override_existing, target_sig
+                    )
+                    if should_skip_rnd:
                         async with ctx.cond:
                             ctx.job.record_skipped_existing(1)
                             ctx.cond.notify_all()

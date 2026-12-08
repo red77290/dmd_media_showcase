@@ -150,11 +150,14 @@ def finalize_unified_stream_sync(
     width: int,
     height: int,
     fps: int,
+    metadata_dict: Optional[Dict[str, object]] = None,
 ) -> Tuple[int, float, List[Dict[str, object]], int, bool]:
     """
     Synchronous unified `DMDS` chapter assembly + lossless `DMDZ` sibling pre-encoding
     invoked by `app.scheduler.asset_builder.finalize_unified_stream_worker_task`.
     """
+    from app.domain.dmd_media_metadata import DmdMediaMetadata
+
     out_stream_path = Path(out_stream_path_str)
     labeled_streams = [(ch_id, ch_label, Path(sp_str)) for ch_id, ch_label, sp_str in labeled_stream_specs]
     total_frames, total_dur_s, chapters = merge_rgb565_streams_with_chapters(
@@ -172,7 +175,8 @@ def finalize_unified_stream_sync(
             parsed_hdr = read_rgb565_stream_header(raw_hdr)
             if int(parsed_hdr.get("fps") or 0) > 0:
                 actual_fps = int(parsed_hdr["fps"])
-        dmdz_ok = ensure_dmdz_sibling(out_stream_path) is not None
+        meta = DmdMediaMetadata.from_dict(metadata_dict) if isinstance(metadata_dict, dict) else None
+        dmdz_ok = ensure_dmdz_sibling(out_stream_path, metadata=meta) is not None
     return total_frames, total_dur_s, chapters, actual_fps, dmdz_ok
 
 
@@ -375,6 +379,9 @@ class DmdConverterTranscoderAdapter(IMediaTranscoderPort):
             labeled_stream_specs = [
                 (ch_id, ch_label, str(sp)) for ch_id, ch_label, sp in labeled_streams
             ]
+            from app.domain.dmd_media_metadata import DmdMediaMetadata
+
+            media_meta_dict = DmdMediaMetadata.from_criteria(geometry, criteria).to_compact_dict()
             (
                 total_frames,
                 total_dur_s,
@@ -389,6 +396,7 @@ class DmdConverterTranscoderAdapter(IMediaTranscoderPort):
                 geometry.height,
                 eff_fps,
                 settings.worker_nice_increment,
+                media_meta_dict,
             )
             if unified_stream_path.exists() and not dmdz_ok:
                 logger.warning("[CONVERTER] DMDZ encoding skipped for '%s'", unified_stream_path.name)
@@ -404,6 +412,7 @@ class DmdConverterTranscoderAdapter(IMediaTranscoderPort):
             files_map["stream_fps"] = actual_fps
             files_map["stream_duration_s"] = total_dur_s
             files_map["stream_chapters"] = chapters
+            files_map["media_metadata"] = media_meta_dict
             return files_map
 
         if isolated_handle is not None:

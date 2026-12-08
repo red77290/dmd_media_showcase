@@ -33,6 +33,7 @@ class BatchArtifactDescriptor:
     duration_s: float = 0.0
     companion_relpath: str = ""
     companion_size_bytes: int = 0
+    superseded_relpath: str = ""
 
     @property
     def relpath(self) -> str:
@@ -53,6 +54,7 @@ class BatchArtifactDescriptor:
             "duration_s": self.duration_s,
             "companion_relpath": self.companion_relpath,
             "companion_size_bytes": self.companion_size_bytes,
+            "superseded_relpath": self.superseded_relpath,
         }
 
     @classmethod
@@ -69,6 +71,7 @@ class BatchArtifactDescriptor:
             duration_s=float(data.get("duration_s") or 0.0),  # type: ignore[arg-type]
             companion_relpath=str(data.get("companion_relpath") or ""),
             companion_size_bytes=max(0, int(data.get("companion_size_bytes") or 0)),  # type: ignore[arg-type]
+            superseded_relpath=str(data.get("superseded_relpath") or ""),
         )
 
 
@@ -208,6 +211,7 @@ class BatchScrapeJob(Generic[TJobMeta]):
         duration_s: float = 0.0,
         companion_relpath: str = "",
         companion_size_bytes: int = 0,
+        superseded_relpath: str = "",
     ) -> BatchArtifactDescriptor:
         seq = self._next_seq
         self._next_seq += 1
@@ -224,6 +228,7 @@ class BatchScrapeJob(Generic[TJobMeta]):
             duration_s=round(float(duration_s), 2),
             companion_relpath=companion_relpath,
             companion_size_bytes=max(0, int(companion_size_bytes)),
+            superseded_relpath=superseded_relpath,
         )
         self._unacked[seq] = desc
         self._unacked_bytes += total_item_bytes

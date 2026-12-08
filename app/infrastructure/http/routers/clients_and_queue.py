@@ -228,8 +228,14 @@ async def add_to_dmd_priority_queue_async(
         item = await co.enqueue_on_demand(dmd_id, async_req)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    item_status = str(item.get("status") or "")
+    top_status = (
+        "not_modified"
+        if item_status == "not_modified"
+        else ("ready" if item_status == "ready" else "accepted")
+    )
     return {
-        "status": "ready" if item.get("status") == "ready" else "accepted",
+        "status": top_status,
         "dmd_id": dmd_id,
         "item": item,
         "queue": co.list_queue(dmd_id),

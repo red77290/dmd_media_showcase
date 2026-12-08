@@ -1220,6 +1220,10 @@
           <span id="batch-dest-mode-hint" style="font-size:0.83rem;color:var(--muted);flex:1;min-width:200px" data-i18n="batch_dest_direct_ready">
             Direct-to-folder background Web Worker streaming ready.
           </span>
+          <label style="display:flex;align-items:center;gap:8px;font-size:0.82rem;cursor:pointer;margin:0">
+            <input type="checkbox" id="batch-override-existing" />
+            <span data-i18n="batch_chk_override_existing">🔄 Update existing files if Card format or video length changed</span>
+          </label>
         </div>
 
         <div class="form-grid-2" style="margin-bottom:14px">
@@ -1329,10 +1333,17 @@
 
         <!-- MODE B: RECALBOX GAMELIST.XML UPLOADER -->
         <div id="batch-gamelist-box" style="display:none;margin-bottom:14px">
-          <div class="form-grid">
+          <div class="form-grid-3">
             <div class="field">
               <label data-i18n="batch_gl_upload_lbl">Select one or multiple Recalbox / Batocera gamelist.xml files</label>
               <input type="file" id="batch-gamelist-input" accept=".xml,text/xml,application/xml" multiple onchange="onBatchGamelistFilesSelected(this)" />
+            </div>
+            <div class="field">
+              <label data-i18n="batch_gl_format_lbl">Offline Showcase Container Format</label>
+              <select id="batch-gl-output-format">
+                <option value="dmdz" data-i18n="batch_gl_fmt_dmdz" selected>⚡ .dmdz (16-bit Lossless RGB565 — Identical to Live Stream)</option>
+                <option value="gif" data-i18n="batch_gl_fmt_gif">🎞️ .gif (RGB888 256-Color — PC/Mac Explorer Preview)</option>
+              </select>
             </div>
             <div class="field">
               <label data-i18n="batch_gl_sys_hint_lbl">Optional System Override</label>
