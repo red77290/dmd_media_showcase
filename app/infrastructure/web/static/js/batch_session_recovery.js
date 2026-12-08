@@ -404,6 +404,7 @@ export function buildBatchJobRequestPayload(runtime, useDirectFolder, accentColo
     safe_ascii_folders: Boolean(document.getElementById('batch-safe-ascii')?.checked),
     wrap_orientation_root: Boolean(document.getElementById('batch-wrap-orient')?.checked),
     include_marquee_png_companion: Boolean(document.getElementById('batch-marquee-png')?.checked),
+    override_existing: Boolean(document.getElementById('batch-override-existing')?.checked),
     preset: runtime.preset,
     chapters: {
       include_card: Boolean(document.getElementById('batch-chk-card')?.checked),
@@ -436,9 +437,13 @@ export function buildBatchJobRequestPayload(runtime, useDirectFolder, accentColo
       content_mode: document.getElementById('batch-content-mode')?.value || 'auto',
       dither: document.getElementById('batch-dither')?.value || 'none',
       palette_mode: document.getElementById('batch-palette-mode')?.value || 'per_scene_rgb888',
+      output_format: runtime.mode === 'recalbox_gamelist'
+        ? (document.getElementById('batch-gl-output-format')?.value || 'dmdz')
+        : 'gif',
       reject_threshold: clampIntInput('batch-reject-score', 0, 95, 0)
     },
     existing_relpaths: runtime.existingRelpaths || [],
+    existing_signatures: runtime.existingSignatures || {},
     gamelist_files: runtime.mode === 'recalbox_gamelist' ? runtime.gamelistFiles : []
   };
 }

@@ -467,5 +467,9 @@ export const I18N_FR = {
     batch_ph_sample_search: "Tester un titre dans la langue choisie (Metal Slug, Akira...)",
     batch_lbl_min_rating: "Note ★ Min (0 = Tous)",
     batch_opt_pan_scroll: "Panorama Défilant (YOKO/TATE)",
-    batch_opt_pan_static: "Illustration Statique Ajustée"
+    batch_opt_pan_static: "Illustration Statique Ajustée",
+    batch_chk_override_existing: "🔄 Mettre à jour les médias existants si le format de Card ou la durée vidéo a changé",
+    batch_gl_format_lbl: "Format Conteneur Showcase Offline",
+    batch_gl_fmt_dmdz: "⚡ .dmdz (RGB565 16 bits Sans Perte — Identique au Stream Live)",
+    batch_gl_fmt_gif: "🎞️ .gif (RGB888 256 Couleurs — Aperçu Explorateur PC/Mac)"
 };

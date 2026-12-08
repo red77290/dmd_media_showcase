@@ -210,7 +210,7 @@ class ChapterSelectionSpec:
 
 @dataclass(frozen=True)
 class GifEncodingSpec:
-    """End-to-end 24-bit RGB888 GIF encoding parameters shared across ESP32/S3 & Raspberry Pi."""
+    """End-to-end 24-bit RGB888 GIF / 16-bit lossless DMDZ v2 encoding parameters shared across ESP32/S3 & RPi."""
 
     width: int = 128
     height: int = 32
@@ -222,6 +222,7 @@ class GifEncodingSpec:
     color_boost: Union[str, bool] = "auto"
     dither: Literal["none", "bayer", "floyd_steinberg"] = "none"
     palette_mode: Literal["per_scene_rgb888", "global_rgb888"] = "per_scene_rgb888"
+    output_format: Literal["gif", "dmdz"] = "gif"
     reject_threshold: int = 0
     brightness: float = -0.02
     contrast: float = 1.45
@@ -248,6 +249,9 @@ class GifEncodingSpec:
             if self.content_mode in ("auto", "pixel_art", "anime", "cinema", "custom")
             else "auto"
         )
+        out_fmt: Literal["gif", "dmdz"] = (
+            "dmdz" if str(self.output_format or "gif").strip().lower() == "dmdz" else "gif"
+        )
         return replace(
             self,
             width=w,
@@ -258,6 +262,7 @@ class GifEncodingSpec:
             content_mode=cmode,  # type: ignore[arg-type]
             dither=dith,  # type: ignore[arg-type]
             palette_mode=pmode,  # type: ignore[arg-type]
+            output_format=out_fmt,
             reject_threshold=rej,
         )
 
@@ -289,11 +294,18 @@ class BatchScrapeConfig:
     safe_ascii_folders: bool = False
     wrap_orientation_root: bool = False
     include_marquee_png_companion: bool = True
+    override_existing: bool = False
     chapters: ChapterSelectionSpec = field(default_factory=ChapterSelectionSpec)
     encoding: GifEncodingSpec = field(default_factory=GifEncodingSpec)
     existing_relpaths: FrozenSetType = field(default_factory=frozenset)  # type: ignore[assignment]
+    existing_signatures: Tuple[Tuple[str, str], ...] = ()
     spool_max_items: int = 0
     spool_max_bytes: int = 0
+
+    def effective_output_format(self) -> Literal["gif", "dmdz"]:
+        if self.mode == "recalbox_gamelist" and self.encoding.normalized().output_format == "dmdz":
+            return "dmdz"
+        return "gif"
 
     def public_summary(self) -> Dict[str, object]:
         enc = self.encoding.normalized()
@@ -312,6 +324,9 @@ class BatchScrapeConfig:
             "fps": enc.fps,
             "is_tate": enc.is_tate,
             "video_max_duration_s": enc.video_max_duration_s,
+            "output_format": self.effective_output_format(),
+            "override_existing": self.override_existing,
+            "render_signature": self.target_render_signature(),
             "wrap_orientation_root": self.wrap_orientation_root,
             "include_marquee_png_companion": self.include_marquee_png_companion,
             "preset": self.chapters.preset,
@@ -335,9 +350,11 @@ class BatchScrapeConfig:
             "safe_ascii_folders": self.safe_ascii_folders,
             "wrap_orientation_root": self.wrap_orientation_root,
             "include_marquee_png_companion": self.include_marquee_png_companion,
+            "override_existing": self.override_existing,
             "chapters": asdict(self.chapters),
             "encoding": asdict(self.encoding),
             "existing_relpaths": sorted(self.existing_relpaths),
+            "existing_signatures": dict(self.existing_signatures),
             "spool_max_items": self.spool_max_items,
             "spool_max_bytes": self.spool_max_bytes,
         }
@@ -361,6 +378,12 @@ class BatchScrapeConfig:
         vtype_val = str(data.get("video_type") or "any").strip().lower()
         if vtype_val not in ("any", "opening", "ending", "pv", "trailer"):
             vtype_val = "any"
+        raw_sigs = data.get("existing_signatures")
+        sig_pairs: Tuple[Tuple[str, str], ...] = ()
+        if isinstance(raw_sigs, dict):
+            sig_pairs = tuple(
+                sorted((str(k), str(v)) for k, v in raw_sigs.items() if k and v)
+            )
         return cls(
             mode=mode_val if mode_val in ("random_filter", "recalbox_gamelist") else "random_filter",  # type: ignore[arg-type]
             delivery_mode=deliv_val if deliv_val in ("direct_folder", "zip_stream") else "direct_folder",  # type: ignore[arg-type]
@@ -378,9 +401,11 @@ class BatchScrapeConfig:
             safe_ascii_folders=bool(data.get("safe_ascii_folders", False)),
             wrap_orientation_root=bool(data.get("wrap_orientation_root", False)),
             include_marquee_png_companion=bool(data.get("include_marquee_png_companion", True)),
+            override_existing=bool(data.get("override_existing", False)),
             chapters=chapters,
             encoding=encoding,
             existing_relpaths=frozenset(str(x) for x in (data.get("existing_relpaths") or ())),
+            existing_signatures=sig_pairs,
             spool_max_items=max(0, int(data.get("spool_max_items") or 0)),
             spool_max_bytes=max(0, int(data.get("spool_max_bytes") or 0)),
         )
@@ -423,6 +448,14 @@ class BatchScrapeConfig:
             video_mode=enc.video_mode,
             color_boost="auto" if enc.let_me_handle_it else enc.color_boost,
             render_card_in_stream=ch.include_card,
+        )
+
+    def target_render_signature(self) -> str:
+        from app.domain.dmd_media_metadata import compute_canonical_media_signature
+
+        return compute_canonical_media_signature(
+            self.encoding.normalized().to_panel_geometry(),
+            self.to_filter_criteria(),
         )
 
 
@@ -522,17 +555,27 @@ class FolderNamingPolicy:
         raw_system: str,
         rom_stem: str,
         is_tate: bool = False,
+        ext: str = ".gif",
     ) -> Tuple[str, str, str]:
         """
-        Return `(showcase_rel_dir, gif_filename, pixelcade_rel_dir)` matching `ArcadeMatrix`
+        Return `(showcase_rel_dir, media_filename, pixelcade_rel_dir)` matching `ArcadeMatrix`
         and `ArcadeMatrix_RPI` local offline resolution:
-        - YOKO: `("showcase/<sys>", "<rom_stem>.gif", "pixelcade/<sys>")`
-        - TATE: `("showcase_tate/<sys>", "<rom_stem>.gif", "pixelcade/<sys>")`
+        - YOKO: `("showcase/<sys>", "<rom_stem>.<gif|dmdz>", "pixelcade/<sys>")`
+        - TATE: `("showcase_tate/<sys>", "<rom_stem>.<gif|dmdz>", "pixelcade/<sys>")`
         """
         sys_folder = cls.resolve_showcase_system_folder(raw_system)
         clean_stem = cls.sanitize_filename_stem(rom_stem, max_len=92)
         root_name = "showcase_tate" if is_tate else "showcase"
-        return f"{root_name}/{sys_folder}", f"{clean_stem}.gif", f"pixelcade/{sys_folder}"
+        norm_ext = ".dmdz" if str(ext or "").strip().lower().endswith("dmdz") else ".gif"
+        return f"{root_name}/{sys_folder}", f"{clean_stem}{norm_ext}", f"pixelcade/{sys_folder}"
+
+    @staticmethod
+    def strip_showcase_media_ext(relpath: str) -> str:
+        norm = (relpath or "").replace("\\", "/").strip("/").lower()
+        for suffix in (".dmdz", ".gif"):
+            if norm.endswith(suffix):
+                return norm[: -len(suffix)]
+        return norm
 
     @classmethod
     def plan_initial_directories(

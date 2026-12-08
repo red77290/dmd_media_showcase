@@ -57,20 +57,19 @@ Cuando inicias *Metal Slug X* o *Street Fighter II* en tu recreativa, quieres ve
    - Desde tu ordenador en la red, abre `\\RECALBOX\share\roms\` (Windows) o `smb://recalbox.local/share/roms/` (Mac). En cada carpeta de consola (`neogeo`, `snes`, `megadrive`, `mame`...) verás un archivo **`gamelist.xml`** con la lista exacta de tus juegos.
 2. Abre Showcase $\to$ **`7. Batch Scraper & Packs Offline`** $\to$ pulsa **🕹️ Importar `gamelist.xml` Recalbox / Batocera (Sincro In-Game Offline)**.
 3. Selecciona uno o varios **`gamelist.xml`** a la vez: Showcase muestra al instante cuántos juegos y sistemas ha detectado (omitiendo BIOS y ocultos).
-4. Elige la **Resolución** de tu DMD, deja marcada la opción **Exportar también marquees `pixelcade/<system>/<rom>.png`** y pulsa **🚀 Iniciar Scraping**.
+4. Elige la **Resolución** de tu DMD (el formato **`.dmdz`** de 16 bits sin pérdidas viene seleccionado por defecto — más compacto, `65.536` colores simultáneos e idéntico al streaming en vivo), deja marcada la opción **Exportar también marquees `pixelcade/<system>/<rom>.png`** y pulsa **🚀 Iniciar Scraping** *(marca **Actualizar archivos existentes si cambió el formato o la duración** cuando quieras renovar un pack antiguo tras cambiar el diseño de Card o la duración de vídeo)*.
 5. **Copia en la raíz de la tarjeta MicroSD de tu ArcadeMatrix** (o unidad `DATA` en Raspberry Pi) las dos carpetas generadas:
-   - **`showcase/`** *(o `showcase_tate/` en vertical)* $\to$ contiene un `.gif` `RGB888` con el nombre exacto de cada ROM (`showcase/neogeo/mslugx.gif`).
+   - **`showcase/`** *(o `showcase_tate/` en vertical)* $\to$ contiene un `.dmdz` sin pérdidas (o `.gif`) con el nombre exacto de cada ROM (`showcase/neogeo/mslugx.dmdz`).
    - **`pixelcade/`** $\to$ contiene los marquees fijos correspondientes (`pixelcade/neogeo/mslugx.png`).
-6. En la web de tu ArcadeMatrix (`Sistema -> MQTT & API -> 🎮 FrontendSync`), asegúrate de tener marcado **Showcase en Juego** (`Una vez`, `Alternar` o `Bucle`). **¡Incluso con Showcase Server desactivado (`⚪ Desactivado`), tu DMD detecta automáticamente los `.gif` de la tarjeta SD y los reproduce en `0 ms`!**
+6. En la web de tu ArcadeMatrix (`Sistema -> MQTT & API -> 🎮 FrontendSync`), asegúrate de tener marcado **Showcase en Juego** (`Una vez`, `Alternar` o `Bucle`). **¡Incluso con Showcase Server desactivado (`⚪ Desactivado`), tu DMD detecta automáticamente los `.dmdz` / `.gif` de la tarjeta SD y los reproduce en `0 ms`!**
 
 ---
 
-### ⚡ Caso n.º 4 — « Quiero el Modo Híbrido (Tarjeta SD + Servidor Online cuando mi PC está encendido) »
-No tienes que configurar **ningún ajuste extra**:
-1. Copia tus packs Offline Recalbox en `/showcase/` de la tarjeta SD (Caso n.º 3) **y** deja **Showcase Server** activado en la pantalla (Caso n.º 1).
-2. Al iniciar cualquier juego:
-   - **¿Está el `.gif` en la tarjeta SD?** $\to$ Reproducción local inmediata en `0 ms` (**cero tráfico de red**).
-   - **¿Lanzas un juego nuevo que aún no está en la SD?** $\to$ ¡Si tu servidor Showcase está encendido, toma el relevo en directo automáticamente!
+### ⚡ Caso n.º 4 — « ¡Quiero el Modo Híbrido + Guardado Automático en MicroSD mientras juego! »
+1. Copia tus packs Offline Recalbox en `/showcase/` de la tarjeta SD (opcional) **y** deja **Showcase Server** activado en la pantalla (Caso n.º 1).
+2. En la web de tu ArcadeMatrix (`Sistema -> MQTT & API -> 🎮 FrontendSync`), ahora dispones de **dos casillas opcionales**:
+   - **💾 Guardar streams de Showcase en la MicroSD**: cada vez que Showcase transmita en directo un juego nuevo, tu pantalla **lo guarda automáticamente en `/showcase[_tate]/<system>/<rom>.dmdz` en su MicroSD** (`0` copias manuales — la próxima vez arrancará en `0 ms` incluso con el PC apagado).
+   - **🔄 Actualizar en la SD si cambió el formato o la duración**: compara los metadatos integrados en `< 2 ms` — si el diseño de Card y la duración de vídeo siguen igual, reproduce el archivo local de la SD al instante (`0` redescargas); si cambiaste el estilo de Card o la duración del vídeo, Showcase transmite la nueva versión y actualiza el archivo en la MicroSD.
 
 ---
 

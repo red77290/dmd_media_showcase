@@ -72,6 +72,10 @@ class QueuedOnDemandEntry:
     prep_task: Optional[asyncio.Task[None]] = None
 
     def to_dict(self) -> Dict[str, Any]:
+        from app.application.sync_metadata_policy import resolve_sync_target_relpath
+        from app.domain.dmd_media_metadata import compute_canonical_media_signature
+
+        media_sig = compute_canonical_media_signature(self.geometry, self.criteria)
         return {
             "queue_id": self.queue_id,
             "dmd_id": self.dmd_id,
@@ -88,6 +92,11 @@ class QueuedOnDemandEntry:
             "cache_hit": self.cache_hit,
             "card_layout": self.criteria.card_layout,
             "card_theme": self.criteria.card_theme,
+            "media_signature": media_sig,
+            "render_signature": self.render_signature or media_sig,
+            "target_relpath": resolve_sync_target_relpath(
+                self.domain, self.criteria.systems, self.raw_query, self.geometry
+            ),
             "source_used": (
                 self.package.card.source_used
                 if self.package and self.package.card.source_used

@@ -54,6 +54,7 @@ const batchRuntime = {
   pendingSavedHandle: null,
   pendingSavedFolderName: '',
   existingRelpaths: [],
+  existingSignatures: {},
   gamelistFiles: [],
   gamelistPreview: null,
   worker: null,
@@ -323,7 +324,7 @@ export async function selectBatchOutputFolder() {
     const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
     batchRuntime.dirHandle = handle;
     batchRuntime.dirName = handle.name || 'Selected Folder';
-    batchRuntime.existingRelpaths = [];
+    batchRuntime.existingRelpaths = []; batchRuntime.existingSignatures = {};
     await persistBatchFolderHandle(batchRuntime.activeJobId, handle);
     setBatchStatusMsg(t('batch_scanning_folder'), false);
     const worker = ensureBatchWorker();
@@ -560,11 +561,9 @@ export async function onBatchWorkersLiveChange() {
 function handleBatchWorkerMessage(msg) {
   if (msg.type === 'SCAN_RESULT') {
     batchRuntime.existingRelpaths = Array.isArray(msg.existingRelpaths) ? msg.existingRelpaths : [];
+    batchRuntime.existingSignatures = (msg.existingSignatures && typeof msg.existingSignatures === 'object') ? msg.existingSignatures : {};
     updateDestinationCapabilitiesUi();
-    setBatchStatusMsg(
-      t('batch_dest_selected_fmt', { name: batchRuntime.dirName, n: batchRuntime.existingRelpaths.length }),
-      false
-    );
+    setBatchStatusMsg(t('batch_dest_selected_fmt', { name: batchRuntime.dirName, n: batchRuntime.existingRelpaths.length }), false);
     return;
   }
   if (msg.type === 'ITEM_WRITTEN') {
@@ -579,9 +578,7 @@ function handleBatchWorkerMessage(msg) {
   if (msg.type === 'STREAM_DONE') {
     batchRuntime.isWorkerStreaming = false;
     releaseBatchBackgroundKeepAlive();
-    if (batchRuntime.lastSnapshot) {
-      renderCurrentProgress(batchRuntime.lastSnapshot);
-    }
+    if (batchRuntime.lastSnapshot) renderCurrentProgress(batchRuntime.lastSnapshot);
   }
 }
 

@@ -661,36 +661,31 @@ def compose_candidate_gif_worker_task(
         if total_frames <= 0 or not raw_concat_path.exists():
             return None
 
-        use_per_scene = bool(
-            encoding.palette_mode == "per_scene_rgb888" and chapter_segments_written > 1
-        )
-        ok_gif = _encode_rgb24_file_to_gif_ffmpeg(
+        from app.infrastructure.rendering.batch_media_finalizer import finalize_batch_media_from_rgb24
+
+        final_media_path = finalize_batch_media_from_rgb24(
             raw_rgb24_path=raw_concat_path,
-            out_gif_path=out_gif_path,
-            width=width,
-            height=height,
-            fps=fps,
-            dither=encoding.dither,
-            per_scene_palette=use_per_scene,
+            work_path=work_dir,
+            chapters=chapters,
+            encoding=encoding,
+            lang=str(cand.lang or "fr"),
+            total_frames=total_frames,
+            chapter_segments_written=chapter_segments_written,
             ffmpeg_threads=ffmpeg_threads,
+            encode_gif_fn=_encode_rgb24_file_to_gif_ffmpeg,
+            eval_gif_quality_fn=evaluate_gif_quality,
         )
-        if not ok_gif:
+        if final_media_path is None or not final_media_path.exists():
             return None
 
-        if encoding.reject_threshold > 0:
-            q_info = evaluate_gif_quality(str(out_gif_path))
-            if int(q_info.get("score", 75)) < encoding.reject_threshold:
-                out_gif_path.unlink(missing_ok=True)
-                return None
-
         return {
-            "gif_path": str(out_gif_path),
+            "gif_path": str(final_media_path),
             "width": width,
             "height": height,
             "fps": fps,
             "frame_count": total_frames,
             "duration_s": round(total_frames / float(max(1, fps)), 2),
-            "size_bytes": out_gif_path.stat().st_size,
+            "size_bytes": final_media_path.stat().st_size,
             "marquee_png_path": str(marquee_png_path) if has_marquee_companion else "",
             "marquee_size_bytes": marquee_png_path.stat().st_size if has_marquee_companion else 0,
         }

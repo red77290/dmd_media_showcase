@@ -467,5 +467,9 @@ export const I18N_EN = {
     batch_ph_sample_search: "Test any title in selected language (Metal Slug, Akira...)",
     batch_lbl_min_rating: "Min ★ Rating (0 = All)",
     batch_opt_pan_scroll: "Scrolling Panorama (YOKO/TATE)",
-    batch_opt_pan_static: "Static Fitted Artwork"
+    batch_opt_pan_static: "Static Fitted Artwork",
+    batch_chk_override_existing: "🔄 Update existing files if Card format or video length changed",
+    batch_gl_format_lbl: "Offline Showcase Container Format",
+    batch_gl_fmt_dmdz: "⚡ .dmdz (16-bit Lossless RGB565 — Identical to Live Stream)",
+    batch_gl_fmt_gif: "🎞️ .gif (RGB888 256-Color — PC/Mac Explorer Preview)"
 };

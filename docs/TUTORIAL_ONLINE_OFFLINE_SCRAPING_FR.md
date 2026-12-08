@@ -57,20 +57,19 @@ Quand vous lancez *Metal Slug X* ou *Street Fighter II* sur votre borne, vous vo
    - Depuis votre PC sur le réseau : ouvrez `\\RECALBOX\share\roms\` (Windows) ou `smb://recalbox.local/share/roms/` (Mac). Dans chaque dossier de console (`neogeo`, `snes`, `megadrive`, `mame`...), il y a un petit fichier **`gamelist.xml`** qui liste exactement les jeux présents sur votre borne.
 2. Ouvrez Showcase $\to$ onglet **`7. Batch Scraper & Packs Offline`** $\to$ cliquez sur **🕹️ Import `gamelist.xml` Recalbox / Batocera (Synchro In-Game Offline)**.
 3. Sélectionnez un ou plusieurs fichiers **`gamelist.xml`** d'un coup : Showcase affiche aussitôt le nombre exact de vos jeux détectés (en ignorant automatiquement les fichiers BIOS et jeux cachés).
-4. Choisissez la **Résolution** de votre DMD, laissez cochée l'option **Exporter aussi les marquees `pixelcade/<system>/<rom>.png`**, puis cliquez sur **🚀 Lancer le Scraping**.
+4. Choisissez la **Résolution** de votre DMD (le format **`.dmdz`** 16 bits sans perte est sélectionné par défaut — plus compact, `65 536` couleurs simultanées et identique au flux streaming), laissez cochée l'option **Exporter aussi les marquees `pixelcade/<system>/<rom>.png`**, puis cliquez sur **🚀 Lancer le Scraping** *(cochez **Mettre à jour les médias existants si le format ou la durée a changé** si vous souhaitez actualiser un ancien pack après avoir modifié le style de votre Card ou la durée vidéo !)*.
 5. **Copiez à la racine de la carte MicroSD de votre ArcadeMatrix** (ou dans le dossier `DATA` sur Raspberry Pi) les deux dossiers générés :
-   - **`showcase/`** *(ou `showcase_tate/` en écran vertical)* $\to$ contient un `.gif` `RGB888` nommé exactement comme chacune de vos ROMs (`showcase/neogeo/mslugx.gif`).
+   - **`showcase/`** *(ou `showcase_tate/` en écran vertical)* $\to$ contient un `.dmdz` sans perte (ou `.gif`) nommé exactement comme chacune de vos ROMs (`showcase/neogeo/mslugx.dmdz`).
    - **`pixelcade/`** $\to$ contient les marquees fixes assortis (`pixelcade/neogeo/mslugx.png`).
-6. Sur la page Web de votre ArcadeMatrix (`Système -> MQTT & API -> 🎮 FrontendSync`), vérifiez simplement que **Showcase en Jeu** est coché (et choisissez `Une fois`, `Alterner` ou `Boucle`). **Même avec Showcase Server coupé (`⚪ Désactivé`), votre DMD détecte automatiquement les `.gif` de la carte SD et les lance en `0 ms` !**
+6. Sur la page Web de votre ArcadeMatrix (`Système -> MQTT & API -> 🎮 FrontendSync`), vérifiez simplement que **Showcase en Jeu** est coché (et choisissez `Une fois`, `Alterner` ou `Boucle`). **Même avec Showcase Server coupé (`⚪ Désactivé`), votre DMD détecte automatiquement les `.dmdz` / `.gif` de la carte SD et les lance en `0 ms` !**
 
 ---
 
-### ⚡ Cas n°4 — « Je veux le Mode Hybride (Carte SD + Serveur Online quand mon PC est allumé) »
-Vous n'avez **aucun bouton spécial à activer** :
-1. Déposez vos packs Offline Recalbox dans `/showcase/` sur la carte SD (Cas n°3) **et** laissez **Showcase Server** activé sur l'écran (Cas n°1).
-2. Lorsque vous lancez un jeu :
-   - **Le `.gif` existe sur la carte SD ?** $\to$ Lecture locale immédiate en `0 ms` (**zéro requête réseau**, zéro sollicitation du serveur).
-   - **Vous lancez un nouveau jeu que vous n'aviez pas encore mis sur la carte SD ?** $\to$ Si le serveur Showcase est allumé, il prend automatiquement le relais en direct !
+### ⚡ Cas n°4 — « Je veux le Mode Hybride + Enregistrement Automatique sur la MicroSD en jouant ! »
+1. Déposez vos éventuels packs Offline Recalbox dans `/showcase/` sur la carte SD (optionnel !) **et** laissez **Showcase Server** activé sur l'écran (Cas n°1).
+2. Dans la page Web de votre ArcadeMatrix (`Système -> MQTT & API -> 🎮 FrontendSync`), vous disposez désormais de **deux options à cocher** :
+   - **💾 Enregistrer les streams Showcase sur la MicroSD** : à chaque nouveau jeu streamé en direct, votre écran **l'enregistre tout seul dans `/showcase[_tate]/<system>/<rom>.dmdz` sur sa carte MicroSD** (`0` manipulation manuelle — au lancement suivant, le jeu démarre en `0 ms` même PC éteint !).
+   - **🔄 Mettre à jour sur la SD si le format ou la durée a changé** : vérifie les métadonnées embarquées en `< 2 ms` — si le style de Card et la durée vidéo n'ont pas changé, le fichier SD existant démarre tout de suite (`0` re-téléchargement) ; si vous avez modifié le format de la Card ou la longueur vidéo, Showcase envoie la nouvelle version et met à jour le fichier sur la carte SD !
 
 ---
 

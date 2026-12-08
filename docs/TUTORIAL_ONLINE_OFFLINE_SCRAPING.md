@@ -57,20 +57,19 @@ When you launch *Metal Slug X* or *Street Fighter II* on your cabinet, you want 
    - From your computer on the network, open `\\RECALBOX\share\roms\` (Windows) or `smb://recalbox.local/share/roms/` (Mac). Inside each console folder (`neogeo`, `snes`, `megadrive`, `mame`...), there is a `gamelist.xml` file listing the exact games installed on your cabinet.
 2. Open Showcase $\to$ **`7. Batch Scraper & Offline Packs`** $\to$ click **🕹️ Recalbox / Batocera `gamelist.xml` (Offline In-Game Sync)**.
 3. Select one or multiple **`gamelist.xml`** files at once: Showcase immediately displays the detected game count and systems (automatically skipping BIOS and hidden entries).
-4. Pick your panel **Resolution**, keep **Also export `pixelcade/<system>/<rom>.png` marquees** checked, and click **🚀 Start Streaming Batch Scrape**.
+4. Pick your panel **Resolution** (lossless 16-bit True-RGB565 **`.dmdz`** is selected by default — compact, 65,536 simultaneous colors, and identical to live streams), keep **Also export `pixelcade/<system>/<rom>.png` marquees** checked, and click **🚀 Start Streaming Batch Scrape** *(check **Update existing files if Card format or video duration changed** anytime you want to refresh an older pack after changing your Card style or clip length!)*.
 5. **Copy to the root of your ArcadeMatrix MicroSD card** (or `DATA` partition on Raspberry Pi) the two generated folders:
-   - **`showcase/`** *(or `showcase_tate/` on vertical screens)* $\to$ holds one `RGB888` `.gif` per ROM (`showcase/neogeo/mslugx.gif`).
+   - **`showcase/`** *(or `showcase_tate/` on vertical screens)* $\to$ holds one lossless `.dmdz` (or `.gif`) per ROM (`showcase/neogeo/mslugx.dmdz`).
    - **`pixelcade/`** $\to$ holds the matching static marquees (`pixelcade/neogeo/mslugx.png`).
-6. In your ArcadeMatrix Web UI (`System -> MQTT & API -> 🎮 FrontendSync`), simply ensure **In-Game Showcase** is checked (`Once`, `Alternating`, or `Loop`). **Even with Showcase Server turned OFF (`⚪ Disabled`), your DMD automatically finds the SD card `.gif` and plays it in `0 ms`!**
+6. In your ArcadeMatrix Web UI (`System -> MQTT & API -> 🎮 FrontendSync`), simply ensure **In-Game Showcase** is checked (`Once`, `Alternating`, or `Loop`). **Even with Showcase Server turned OFF (`⚪ Disabled`), your DMD automatically finds the SD card `.dmdz` / `.gif` and plays it in `0 ms`!**
 
 ---
 
-### ⚡ Case #4 — "I want Hybrid Mode (SD Card Packs + Live Online Server when my PC is on)"
-There is **no extra setting to toggle**:
-1. Copy your Offline Recalbox packs into `/showcase/` on the SD card (Case #3) **and** leave **Showcase Server** enabled on the display (Case #1).
-2. Whenever you launch a game:
-   - **Is the `.gif` on the SD card?** $\to$ Plays locally right away (`0` network traffic).
-   - **Launching a brand-new game not yet on your SD card?** $\to$ If your Showcase server is running, it seamlessly streams it live!
+### ⚡ Case #4 — "I want Hybrid Mode + Progressive Auto-Save onto MicroSD while playing!"
+1. Copy any Offline Recalbox packs into `/showcase/` on the SD card (optional!) **and** leave **Showcase Server** enabled on the display (Case #1).
+2. In your ArcadeMatrix Web UI (`System -> MQTT & API -> 🎮 FrontendSync`), you now have **two optional checkboxes**:
+   - **💾 Save Showcase streams onto MicroSD**: every time Showcase streams a new game you launch, your display **automatically saves `/showcase[_tate]/<system>/<rom>.dmdz` onto its MicroSD card** (`0` manual copy — next time you play that game, it launches in `0 ms` even with your PC turned off!).
+   - **🔄 Update existing SD files if format or duration changed**: compares embedded metadata in `< 2 ms` — if your Card layout/theme or video duration has not changed, your display plays the local SD file immediately (`0` re-download); if you changed your Card style or video duration, Showcase streams the updated `.dmdz` and replaces the old file on the SD card!
 
 ---
 

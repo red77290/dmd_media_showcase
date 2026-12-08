@@ -68,6 +68,24 @@ def resolve_donor_style_dmd_id(
     return base_id
 
 
+def resolve_sync_board_profile_candidates(dmd_id: str, donor_id: str = "") -> List[str]:
+    """
+    Return ordered candidate `dmd_profiles.json` IDs (`<base>`, `<donor>`, `<prefix>_<hwid>`)
+    that a `*_sync` (`FrontendSync`) request can inherit `domain_styles` from.
+    """
+    out: List[str] = []
+    for raw in (strip_sync_suffix(dmd_id), donor_id):
+        val = str(raw or "").strip()
+        if val and val not in out:
+            out.append(val)
+    match = PER_ENGINE_DMD_ID_RE.match(str(dmd_id or "").strip())
+    if match and match.group("hwid"):
+        board_id = f"{match.group('prefix').lower()}_{match.group('hwid').lower()}"
+        if board_id not in out:
+            out.append(board_id)
+    return out
+
+
 def find_companion_sync_dmd_ids(
     board_dmd_id: str,
     candidate_queue_ids: Iterable[str],

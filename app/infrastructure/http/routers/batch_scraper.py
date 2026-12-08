@@ -87,6 +87,7 @@ class GifEncodingPayload(BaseModel):
     color_boost: Union[str, bool] = "auto"
     dither: Literal["none", "bayer", "floyd_steinberg"] = "none"
     palette_mode: Literal["per_scene_rgb888", "global_rgb888"] = "per_scene_rgb888"
+    output_format: Literal["gif", "dmdz"] = "gif"
     reject_threshold: int = Field(default=0, ge=0, le=95)
     brightness: float = -0.02
     contrast: float = 1.45
@@ -111,10 +112,12 @@ class StartBatchJobRequest(BaseModel):
     safe_ascii_folders: bool = False
     wrap_orientation_root: bool = False
     include_marquee_png_companion: bool = True
+    override_existing: bool = False
     preset: BatchPresetId = "full_showcase"
     chapters: Optional[ChapterOverridesPayload] = None
     encoding: GifEncodingPayload = Field(default_factory=GifEncodingPayload)
     existing_relpaths: List[str] = Field(default_factory=list, max_length=50000)
+    existing_signatures: Dict[str, str] = Field(default_factory=dict)
     gamelist_files: List[GamelistXmlFilePayload] = Field(default_factory=list, max_length=128)
     skip_hidden: bool = True
     skip_bios: bool = True
@@ -168,7 +171,10 @@ async def parse_gamelist_preview(req: GamelistParseRequest) -> Dict[str, Any]:
 async def create_batch_scraper_job(req: StartBatchJobRequest) -> Dict[str, Any]:
     ch_overrides = req.chapters.model_dump(exclude_none=True) if req.chapters else {}
     chapters_spec = ChapterSelectionSpec.from_preset(req.preset, **ch_overrides)
-    enc_spec = GifEncodingSpec(**req.encoding.model_dump()).normalized()
+    enc_payload = req.encoding.model_dump()
+    if req.mode != "recalbox_gamelist":
+        enc_payload["output_format"] = "gif"
+    enc_spec = GifEncodingSpec(**enc_payload).normalized()
     eff_workers = (
         req.max_workers
         if req.max_workers > 0
@@ -194,6 +200,13 @@ async def create_batch_scraper_job(req: StartBatchJobRequest) -> Dict[str, Any]:
         if not gamelist_entries:
             raise HTTPException(status_code=400, detail="No valid game entries found in gamelist.xml.")
 
+    sig_pairs = tuple(
+        sorted(
+            (str(k), str(v).strip().lower()[:24])
+            for k, v in (req.existing_signatures or {}).items()
+            if k and v
+        )[:50000]
+    )
     cfg = BatchScrapeConfig(
         mode=req.mode,
         delivery_mode=req.delivery_mode,
@@ -211,9 +224,11 @@ async def create_batch_scraper_job(req: StartBatchJobRequest) -> Dict[str, Any]:
         safe_ascii_folders=req.safe_ascii_folders,
         wrap_orientation_root=req.wrap_orientation_root,
         include_marquee_png_companion=req.include_marquee_png_companion,
+        override_existing=req.override_existing,
         chapters=chapters_spec,
         encoding=enc_spec,
         existing_relpaths=frozenset(req.existing_relpaths),
+        existing_signatures=sig_pairs,
     )
     snap = await batch_scraper_service.start_job(cfg, gamelist_entries=gamelist_entries)
     return {"ok": True, "job": snap}
@@ -331,7 +346,11 @@ async def download_staged_batch_artifact(
         rel_hdr = staged.companion_relpath
     else:
         target_path = staged.gif_path
-        media_type = "image/gif"
+        media_type = (
+            "application/octet-stream"
+            if staged.filename.lower().endswith(".dmdz")
+            else "image/gif"
+        )
         rel_hdr = f"{staged.rel_dir}/{staged.filename}".strip("/")
 
     if ack:

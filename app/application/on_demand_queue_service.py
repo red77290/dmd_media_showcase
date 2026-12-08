@@ -19,9 +19,11 @@ from app.application.criteria_parser import assemble_prepared_package, parse_dom
 from app.application.showcase_state import QueuedOnDemandEntry, ShowcaseRuntimeState
 from app.application.source_chain_service import DomainSourceChainService
 from app.application.studio_preview_service import StudioPreviewService
+from app.application.sync_metadata_policy import evaluate_if_none_match_short_circuit
 from app.application.sync_slot_rules import (
     is_sync_dmd_id,
     resolve_donor_style_dmd_id,
+    resolve_sync_board_profile_candidates,
     search_candidate_with_fallback,
     strip_sync_suffix,
 )
@@ -50,27 +52,11 @@ from app.domain.ports import (
 logger = logging.getLogger("dmd_showcase.application.priority_queue")
 
 _STYLE_OVERRIDE_FIELDS = (
-    "include_card_intro",
-    "card_layout",
-    "card_theme",
-    "card_font",
-    "card_accent_color",
-    "show_badge",
-    "show_year",
-    "show_rating",
-    "card_hold_s",
-    "include_poster",
-    "include_synopsis",
-    "text_scroll_speed",
-    "jacket_panorama",
-    "marquee_panorama",
-    "snapshot_panorama_count",
-    "panorama_duration_s",
-    "include_video",
-    "video_max_duration_s",
-    "video_fps",
-    "video_mode",
-    "color_boost",
+    "include_card_intro", "card_layout", "card_theme", "card_font", "card_accent_color",
+    "show_badge", "show_year", "show_rating", "card_hold_s", "include_poster",
+    "include_synopsis", "text_scroll_speed", "jacket_panorama", "marquee_panorama",
+    "snapshot_panorama_count", "panorama_duration_s", "include_video",
+    "video_max_duration_s", "video_fps", "video_mode", "color_boost",
 )
 
 
@@ -267,6 +253,7 @@ class OnDemandQueueService:
             is_sync_dmd_id(entry.dmd_id) or is_sync_dmd_id(entry.target_slot_dmd_id)
         ) and slot_key not in self.state.client_configs
         if is_ephemeral_sync:
+            meta_dict = entry.to_dict()
             await self.mqtt.publish_json(
                 f"dmd_showcase/clients/{entry.dmd_id}/command",
                 {
@@ -275,6 +262,8 @@ class OnDemandQueueService:
                     "domain": entry.domain,
                     "item_id": pkg.item_id,
                     "cache_hit": entry.cache_hit,
+                    "media_signature": meta_dict.get("media_signature", ""),
+                    "target_relpath": meta_dict.get("target_relpath", ""),
                     "card": pkg.card.to_dict(),
                 },
                 retain=False,
@@ -385,9 +374,10 @@ class OnDemandQueueService:
             else dmd_id
         )
         if prof is None and is_sync_slot:
-            prof = self.profile_store.get_profile(strip_sync_suffix(dmd_id)) or (
-                self.profile_store.get_profile(donor_id) if donor_id else None
-            )
+            for cand_pid in resolve_sync_board_profile_candidates(dmd_id, donor_id):
+                prof = self.profile_store.get_profile(cand_pid)
+                if prof is not None:
+                    break
         target_slot_dmd_id = (
             dmd_id
             if (is_server_managed or is_sync_slot)
@@ -488,6 +478,11 @@ class OnDemandQueueService:
 
         geometry = PanelGeometry(width=base_w, height=base_h)
         criteria = parse_criteria_fn(eff_domain, raw_merged, base_lang)
+        not_mod = evaluate_if_none_match_short_circuit(
+            req, eff_domain, criteria.systems, req_query, geometry, criteria
+        )
+        if not_mod is not None:
+            return not_mod
 
         if (
             not is_server_managed
