@@ -26,7 +26,14 @@ from app.domain.batch_scraper_specs import (
     FolderNamingPolicy,
 )
 from app.domain.entities import FilterCriteria, MediaCandidate
-from app.domain.gamelist_catalog import GamelistGameEntry, parse_recalbox_gamelist_xml
+from app.domain.gamelist_catalog import (
+    GamelistGameEntry,
+    apply_gamelist_candidate_overrides,
+    build_gamelist_fallback_candidate,
+    build_gamelist_search_queries,
+    clean_gamelist_search_title,
+    parse_recalbox_gamelist_xml,
+)
 from app.domain.ports import (
     ConversionAbortedError,
     IBatchGifComposerPort,
@@ -36,7 +43,6 @@ from app.domain.ports import (
     StagedBatchFiles,
     default_port_registry,
 )
-from app.domain.style_specs import parse_hex_rgb
 from app.domain.taxonomy import build_game_fingerprint
 
 logger = logging.getLogger("dmd_showcase.application.batch_scraper")
@@ -414,59 +420,26 @@ class BatchScraperService:
         entry: GamelistGameEntry,
         cfg: BatchScrapeConfig,
     ) -> MediaCandidate:
-        crit = replace(cfg.to_filter_criteria(), domain="games", systems=[entry.system], genres=[])
-        cand = await self.chain_service.search_on_demand(
-            domain="games",
-            query=entry.rom_stem,
-            lang=cfg.lang,
-            criteria=crit,
-        )
-        if cand is None and entry.title and entry.title.lower() != entry.rom_stem.lower():
+        canon_sys = FolderNamingPolicy.resolve_showcase_system_folder(entry.system)
+        crit = replace(cfg.to_filter_criteria(), domain="games", systems=[canon_sys], genres=[])
+        queries = build_gamelist_search_queries(entry, canon_sys)
+        cand: Optional[MediaCandidate] = None
+        for q_text in queries:
             cand = await self.chain_service.search_on_demand(
-                domain="games",
-                query=entry.title,
-                lang=cfg.lang,
-                criteria=crit,
+                domain="games", query=q_text, lang=cfg.lang, criteria=crit
             )
-
+            if cand is not None:
+                break
+        if cand is None:
+            clean_q = clean_gamelist_search_title(entry.title or entry.rom_stem)
+            if len(clean_q) >= 4:
+                broad_crit = replace(crit, systems=[])
+                cand = await self.chain_service.search_on_demand(
+                    domain="games", query=clean_q, lang=cfg.lang, criteria=broad_crit
+                )
         if cand is not None:
-            # Preserve curated localized Recalbox `<desc>` / `<releasedate>` / `<rating>` when present
-            if entry.synopsis and len(entry.synopsis.strip()) >= 12:
-                cand.synopsis = entry.synopsis.strip()
-            if entry.year and not cand.year:
-                cand.year = entry.year
-            if entry.rating and not cand.rating:
-                cand.rating = entry.rating
-            if entry.title:
-                cand.title = entry.title
-            cand.extra_meta = {
-                **(cand.extra_meta or {}),
-                "system": entry.system,
-                "rom_stem": entry.rom_stem,
-                "genre": entry.genre or (cand.extra_meta or {}).get("genre") or "",
-            }
-            return cand
-
-        badge_hex = "#FF6D00"
-        return MediaCandidate(
-            id=f"gamelist_{entry.system}_{entry.rom_stem}",
-            domain="games",
-            title=entry.title or entry.rom_stem,
-            year=entry.year or "",
-            badge=entry.system.upper()[:12],
-            badge_color=badge_hex,
-            subtitle=entry.genre or entry.publisher or entry.developer,
-            rating=entry.rating or "",
-            synopsis=entry.synopsis or "",
-            lang=cfg.lang or "fr",
-            source_id="gamelist_local",
-            theme_palette=parse_hex_rgb(badge_hex),
-            extra_meta={
-                "system": entry.system,
-                "rom_stem": entry.rom_stem,
-                "genre": entry.genre,
-            },
-        )
+            return apply_gamelist_candidate_overrides(cand, entry, canon_sys)
+        return build_gamelist_fallback_candidate(entry, canon_sys, cfg.lang or "fr")
 
     async def _process_one_item(
         self,

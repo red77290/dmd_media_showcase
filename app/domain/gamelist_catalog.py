@@ -9,11 +9,51 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
-from typing import List, Set, Tuple
+from typing import Dict, List, Set, Tuple
 import xml.etree.ElementTree as ET
 
 from app.domain.batch_scraper_specs import FolderNamingPolicy
-from app.domain.taxonomy.resolver import SYSTEM_RESOLVER, resolve_canonical_system
+from app.domain.entities import MediaCandidate
+from app.domain.style_specs import parse_hex_rgb
+from app.domain.taxonomy.resolver import SYSTEM_RESOLVER, is_arcade_system, resolve_canonical_system
+from app.domain.taxonomy.systems import RETRO_SYSTEM_CATALOG
+
+_UNAMBIGUOUS_EXT_TO_SYSTEM: Dict[str, str] = {
+    ".32x": "sega32x",
+    ".sfc": "snes",
+    ".smc": "snes",
+    ".nes": "nes",
+    ".fds": "nes",
+    ".unf": "nes",
+    ".md": "megadrive",
+    ".gen": "megadrive",
+    ".smd": "megadrive",
+    ".sms": "mastersystem",
+    ".gg": "gamegear",
+    ".pce": "pcengine",
+    ".sgx": "pcengine",
+    ".gb": "gb",
+    ".gbc": "gbc",
+    ".gba": "gba",
+    ".nds": "nds",
+    ".n64": "n64",
+    ".z64": "n64",
+    ".v64": "n64",
+    ".ndd": "n64",
+    ".gdi": "dreamcast",
+    ".a26": "atari2600",
+    ".a52": "atari5200",
+    ".a78": "atari7800",
+    ".lnx": "lynx",
+    ".j64": "jaguar",
+    ".ws": "wonderswan",
+    ".wsc": "wonderswancolor",
+    ".ngp": "ngp",
+    ".ngc": "ngpc",
+    ".vec": "vectrex",
+    ".col": "colecovision",
+    ".int": "intellivision",
+}
 
 _ROM_KNOWN_EXTENSIONS: Set[str] = {
     ".zip",
@@ -106,6 +146,7 @@ _GENERIC_GAMELIST_PATH_SEGMENTS: Set[str] = {
     "recalbox",
     "batocera",
     "userdata",
+    "retropie",
     "gamelist",
     "gamelists",
     "gamelist.xml",
@@ -182,6 +223,18 @@ def extract_rom_stem(raw_path: str) -> str:
     return FolderNamingPolicy.sanitize_filename_stem(leaf, max_len=92)
 
 
+def infer_system_from_rom_extension(raw_path: str) -> str:
+    """Return canonical system ID for unambiguous single-system ROM file extensions (e.g. `.32x`, `.sfc`)."""
+    norm = (raw_path or "").replace("\\", "/").strip().rstrip("/")
+    if not norm:
+        return ""
+    leaf = norm.split("/")[-1].strip().lower()
+    dot_idx = leaf.rfind(".")
+    if dot_idx <= 0:
+        return ""
+    return _UNAMBIGUOUS_EXT_TO_SYSTEM.get(leaf[dot_idx:], "")
+
+
 def _clean_gamelist_segment(raw: str) -> str:
     """Strip `.xml`, browser copy suffixes (`(1)`), and leading/trailing `gamelist` affixes."""
     txt = (raw or "").strip()
@@ -206,7 +259,7 @@ def infer_system_from_gamelist_context(
     provider_system_text: str = "",
     first_rom_path: str = "",
 ) -> str:
-    """Resolve canonical system slug from explicit hint, file path, or XML header."""
+    """Resolve canonical system slug from explicit hint, file path, XML header, or ROM extension."""
     for raw_cand in (system_hint, provider_system_text):
         cleaned = _clean_gamelist_segment(raw_cand) or (raw_cand or "").strip()
         if cleaned:
@@ -241,8 +294,45 @@ def infer_system_from_gamelist_context(
         if res:
             return res
 
+    # Pass 3: unambiguous single-system ROM extension (e.g., `./Knuckles Chaotix.32x` -> `sega32x`)
+    ext_sys = infer_system_from_rom_extension(first_rom_path)
+    if ext_sys:
+        return ext_sys
+
     fallback = (system_hint or provider_system_text or "mame").strip().lower()
     return resolve_canonical_system(fallback) or fallback or "mame"
+
+
+def summarize_gamelist_systems(
+    entries: List[GamelistGameEntry],
+    is_tate: bool = False,
+    lang: str = "en",
+) -> List[Dict[str, object]]:
+    """Build per-system summary rows (label, game count, target SD folders) for UI selection modal."""
+    counts: Dict[str, int] = {}
+    for entry in entries:
+        sys_id = FolderNamingPolicy.resolve_showcase_system_folder(entry.system)
+        counts[sys_id] = counts.get(sys_id, 0) + 1
+
+    lang_key = (lang or "en").strip().lower()[:2]
+    details: List[Dict[str, object]] = []
+    for sys_id in sorted(counts.keys()):
+        meta = RETRO_SYSTEM_CATALOG.get(sys_id) or {}
+        labels = meta.get("labels") if isinstance(meta.get("labels"), dict) else {}
+        label = str(labels.get(lang_key) or labels.get("en") or sys_id.upper())
+        sc_dir, _, px_dir = FolderNamingPolicy.resolve_offline_showcase_paths(
+            sys_id, "sample", is_tate=is_tate
+        )
+        details.append(
+            {
+                "system": sys_id,
+                "label": label,
+                "count": counts[sys_id],
+                "target_dir": sc_dir,
+                "pixelcade_dir": px_dir,
+            }
+        )
+    return details
 
 
 def _parse_es_release_year(raw_date: str) -> str:
@@ -312,12 +402,18 @@ def parse_recalbox_gamelist_xml(
         provider_sys = _child_text(prov_node, "System") or _child_text(prov_node, "system")
 
     game_nodes = list(root.findall("game"))
-    first_path = _child_text(game_nodes[0], "path") if game_nodes else ""
+    sample_path = _child_text(game_nodes[0], "path") if game_nodes else ""
+    if sample_path and not infer_system_from_rom_extension(sample_path):
+        for probe in game_nodes[1:25]:
+            cand_path = _child_text(probe, "path")
+            if infer_system_from_rom_extension(cand_path):
+                sample_path = cand_path
+                break
     resolved_sys = infer_system_from_gamelist_context(
         system_hint=system_hint,
         source_relpath=source_relpath,
         provider_system_text=provider_sys,
-        first_rom_path=first_path,
+        first_rom_path=sample_path,
     )
 
     entries: List[GamelistGameEntry] = []
@@ -373,3 +469,117 @@ def parse_recalbox_gamelist_xml(
         )
 
     return entries
+
+
+_NOINTRO_TAGS_RE = re.compile(r"\s*[\(\[][^\)\]]*[\)\]]")
+_TRAILING_ARTICLE_RE = re.compile(r"^(.+),\s*(The|A|An)$", re.IGNORECASE)
+
+
+def clean_gamelist_search_title(raw: str) -> str:
+    """Strip No-Intro/Redump tags `(Europe)`, `(USA)`, `[!]`, `~ Alt`, and normalize `, The`."""
+    txt = (raw or "").strip()
+    if not txt:
+        return ""
+    if " ~ " in txt:
+        txt = txt.split(" ~ ", 1)[0].strip()
+    txt = _NOINTRO_TAGS_RE.sub("", txt).strip()
+    txt = txt.replace("_", " ").strip(" -–—:.")
+    m = _TRAILING_ARTICLE_RE.match(txt)
+    if m:
+        txt = f"{m.group(2)} {m.group(1)}".strip()
+    return " ".join(txt.split())
+
+
+def build_gamelist_search_queries(entry: GamelistGameEntry, canonical_system: str) -> List[str]:
+    """Return ordered, deduplicated search queries optimized for arcade vs home-console gamelists."""
+    clean_title = clean_gamelist_search_title(entry.title)
+    clean_rom = clean_gamelist_search_title(entry.rom_stem)
+    raw_order = (
+        [entry.rom_stem, clean_title, clean_rom, entry.title]
+        if is_arcade_system(canonical_system)
+        else [clean_title, clean_rom, entry.title, entry.rom_stem]
+    )
+    queries: List[str] = []
+    seen: Set[str] = set()
+    for q in raw_order:
+        q_s = (q or "").strip()
+        q_low = q_s.lower()
+        if q_s and q_low not in seen:
+            seen.add(q_low)
+            queries.append(q_s)
+    return queries
+
+
+def _system_display_label(canonical_system: str) -> str:
+    meta = RETRO_SYSTEM_CATALOG.get(canonical_system) or {}
+    labels = meta.get("labels") if isinstance(meta.get("labels"), dict) else {}
+    return str(labels.get("en") or meta.get("badge") or canonical_system.upper())
+
+
+def apply_gamelist_candidate_overrides(
+    cand: MediaCandidate,
+    entry: GamelistGameEntry,
+    canonical_system: str,
+) -> MediaCandidate:
+    """Preserve curated Recalbox metadata, enforce target system badge/color, and guarantee video search."""
+    if entry.synopsis and len(entry.synopsis.strip()) >= 12:
+        cand.synopsis = entry.synopsis.strip()
+    if entry.year and not cand.year:
+        cand.year = entry.year
+    if entry.rating and not cand.rating:
+        cand.rating = entry.rating
+    if entry.title:
+        cand.title = clean_gamelist_search_title(entry.title) or entry.title
+    smeta = RETRO_SYSTEM_CATALOG.get(canonical_system) or {}
+    if smeta.get("badge"):
+        cand.badge = str(smeta["badge"])
+    if smeta.get("color"):
+        cand.badge_color = str(smeta["color"])
+    if smeta.get("palette"):
+        cand.theme_palette = tuple(smeta["palette"])  # type: ignore[assignment]
+    if not cand.video_url and not cand.youtube_url:
+        q_title = clean_gamelist_search_title(entry.title or cand.title or entry.rom_stem)
+        if q_title:
+            cand.youtube_url = f"ytsearch1:{q_title} {_system_display_label(canonical_system)} gameplay"
+    cand.extra_meta = {
+        **(cand.extra_meta or {}),
+        "system": canonical_system,
+        "rom_stem": entry.rom_stem,
+        "genre": entry.genre or (cand.extra_meta or {}).get("genre") or "",
+    }
+    return cand
+
+
+def build_gamelist_fallback_candidate(
+    entry: GamelistGameEntry,
+    canonical_system: str,
+    lang: str,
+) -> MediaCandidate:
+    """Create a canonical-styled fallback candidate with YouTube gameplay lookup when scrapers miss."""
+    smeta = RETRO_SYSTEM_CATALOG.get(canonical_system) or {}
+    badge_hex = str(smeta.get("color") or "#1E88E5")
+    badge_txt = str(smeta.get("badge") or canonical_system.upper()[:12])
+    palette = tuple(smeta["palette"]) if smeta.get("palette") else parse_hex_rgb(badge_hex)
+    clean_title = clean_gamelist_search_title(entry.title or entry.rom_stem) or entry.title or entry.rom_stem
+    yt_query = f"ytsearch1:{clean_title} {_system_display_label(canonical_system)} gameplay"
+    return MediaCandidate(
+        id=f"gamelist_{canonical_system}_{entry.rom_stem}",
+        domain="games",
+        title=clean_title,
+        year=entry.year or "",
+        badge=badge_txt,
+        badge_color=badge_hex,
+        subtitle=entry.genre or entry.publisher or entry.developer,
+        rating=entry.rating or "",
+        synopsis=entry.synopsis or "",
+        lang=lang or "fr",
+        youtube_url=yt_query,
+        source_id="gamelist_local",
+        theme_palette=palette,  # type: ignore[arg-type]
+        extra_meta={
+            "system": canonical_system,
+            "rom_stem": entry.rom_stem,
+            "genre": entry.genre,
+        },
+    )
+

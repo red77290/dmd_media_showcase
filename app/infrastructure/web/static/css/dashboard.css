@@ -895,3 +895,98 @@ button:disabled {
   border-color: rgba(139, 148, 158, 0.35) !important;
   color: var(--muted) !important;
 }
+.gl-console-panel {
+  background: #0d121b;
+  border: 1px solid rgba(0, 229, 255, 0.28);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.gl-console-title {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--cyan);
+  margin-bottom: 10px;
+}
+.gl-console-grid {
+  display: grid;
+  grid-template-columns: 1.4fr 1.2fr 0.9fr 1.1fr auto;
+  gap: 10px;
+  align-items: end;
+}
+.gl-scan-btn-wrap button {
+  white-space: nowrap;
+  height: 38px;
+}
+.gl-sys-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.gl-sys-card {
+  height: auto !important;
+  padding: 9px 11px !important;
+  border-radius: 9px !important;
+  background: #0b1018 !important;
+  border: 1px solid #28354a !important;
+  color: var(--text) !important;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+.gl-sys-card:hover {
+  border-color: #465d82 !important;
+}
+.gl-sys-card.selected {
+  background: rgba(0, 229, 255, 0.12) !important;
+  border-color: var(--cyan) !important;
+}
+.gl-sys-check {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  border: 1px solid #3c4f6e;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  font-weight: 800;
+  flex-shrink: 0;
+  color: #05070b;
+}
+.gl-sys-card.selected .gl-sys-check {
+  background: var(--cyan);
+  border-color: var(--cyan);
+}
+.gl-sys-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.gl-sys-name {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gl-sys-name small {
+  color: var(--muted);
+  font-weight: 500;
+}
+.gl-sys-meta {
+  font-size: 0.73rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gl-sys-meta code {
+  color: var(--cyan);
+  font-size: 0.71rem;
+}
+

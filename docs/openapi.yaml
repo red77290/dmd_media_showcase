@@ -21,7 +21,7 @@ info:
     \ and preloaded into RAM on `ArcadeMatrix_RPi`,\n  2. **Passive UDP `DMDF` (`:4210`,\
     \ `10`-byte Little-Endian `<4sHBBH` header + `<= 1408B` RGB565LE chunks)** — full\
     \ AsyncAPI 2.6 spec at [`/asyncapi.yaml`](/asyncapi.yaml)."
-  version: 1.2.7
+  version: 1.2.8
 paths:
   /api/v1/asyncapi.yaml:
     get:
@@ -1070,6 +1070,35 @@ paths:
                 type: object
                 title: Response Parse Gamelist Preview Api V1 Batch Scraper Gamelist
                   Parse Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/batch-scraper/gamelist/fetch-console:
+    post:
+      tags:
+      - Batch Scraper & Offline Packs
+      summary: Scan a Recalbox, Batocera, or RetroPie console over LAN to fetch gamelist.xml
+        files
+      operationId: fetch_console_gamelists_api_v1_batch_scraper_gamelist_fetch_console_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsoleGamelistFetchRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Fetch Console Gamelists Api V1 Batch Scraper Gamelist
+                  Fetch Console Post
         '422':
           description: Validation Error
           content:
@@ -2521,6 +2550,63 @@ components:
       title: ClientHelloPayload
       description: Lightweight hardware announcement payload for passive ESP32/RPi
         receivers (MQTT or HTTP).
+    ConsoleGamelistFetchRequest:
+      properties:
+        host:
+          type: string
+          maxLength: 255
+          minLength: 1
+          title: Host
+        preset:
+          type: string
+          enum:
+          - auto
+          - recalbox
+          - batocera
+          - retropie
+          title: Preset
+          default: auto
+        username:
+          type: string
+          maxLength: 64
+          title: Username
+          default: ''
+        password:
+          type: string
+          maxLength: 128
+          title: Password
+          default: ''
+        port:
+          type: integer
+          maximum: 65535.0
+          minimum: 1.0
+          title: Port
+          default: 22
+        lang:
+          type: string
+          maxLength: 8
+          title: Lang
+          default: en
+        skip_hidden:
+          type: boolean
+          title: Skip Hidden
+          default: true
+        skip_bios:
+          type: boolean
+          title: Skip Bios
+          default: true
+        is_tate:
+          type: boolean
+          title: Is Tate
+          default: false
+        include_marquee_png_companion:
+          type: boolean
+          title: Include Marquee Png Companion
+          default: true
+      type: object
+      required:
+      - host
+      title: ConsoleGamelistFetchRequest
     DmdPlaylistSlotPayload:
       properties:
         enabled:
@@ -2937,6 +3023,11 @@ components:
           maxItems: 128
           minItems: 1
           title: Files
+        lang:
+          type: string
+          maxLength: 8
+          title: Lang
+          default: en
         skip_hidden:
           type: boolean
           title: Skip Hidden
@@ -4346,6 +4437,12 @@ components:
           type: array
           maxItems: 128
           title: Gamelist Files
+        selected_systems:
+          items:
+            type: string
+          type: array
+          maxItems: 256
+          title: Selected Systems
         skip_hidden:
           type: boolean
           title: Skip Hidden

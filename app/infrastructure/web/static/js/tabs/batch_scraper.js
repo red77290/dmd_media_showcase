@@ -9,8 +9,14 @@
  *   and server restarts (`batch_session_recovery.js` + `IndexedDB` handle re-attachment).
  */
 
-import { apiFetch, clampFloatInput, clampIntInput, esc, getActiveApiKey } from '../api.js';
+import { apiFetch, clampFloatInput, clampIntInput, getActiveApiKey } from '../api.js';
 import { getSelectedBatchFilters, setBatchFilterCatalog } from '../batch_bubbles.js';
+import {
+  getGamelistJobPayloadSlice,
+  hasSelectedGamelistGames,
+  populateGamelistSysSelect,
+  restoreSavedConsolePrefs
+} from '../batch_gamelist.js';
 import {
   acquireBatchBackgroundKeepAlive,
   releaseBatchBackgroundKeepAlive
@@ -56,7 +62,7 @@ const batchRuntime = {
   existingRelpaths: [],
   existingSignatures: {},
   gamelistFiles: [],
-  gamelistPreview: null,
+  selectedGamelistSystems: [],
   worker: null,
   isWorkerStreaming: false,
   statusObserver: null,
@@ -179,6 +185,7 @@ export async function initBatchScraperIfNeeded() {
     updateDestinationCapabilitiesUi();
     updateBatchCardSliderLabels();
     syncBatchGeometryUi();
+    restoreSavedConsolePrefs();
     applyBatchPresetControls(batchRuntime.preset);
     requestBatchCardPreviewNow(batchRuntime.cardLayout);
     await loadBatchFilterOptions();
@@ -359,6 +366,8 @@ export async function loadBatchFilterOptions() {
   const lang = langEl ? langEl.value : getCurrentUiLang();
   const cat = await ensureDomainFilterCatalog(dom, lang);
   setBatchFilterCatalog(dom, cat);
+  const gamesCat = dom === 'games' ? cat : await ensureDomainFilterCatalog('games', lang);
+  populateGamelistSysSelect(gamesCat.systems || []);
   scheduleBatchCardPreview();
 }
 
@@ -420,55 +429,19 @@ export function toggleBatchAdvanced() {
   if (chevron) chevron.textContent = open ? '▾' : '▸';
 }
 
-export async function onBatchGamelistFilesSelected(inputEl) {
-  const fileList = inputEl && inputEl.files ? Array.from(inputEl.files) : [];
-  await ingestGamelistFileObjects(fileList);
-}
-
-async function ingestGamelistFileObjects(files) {
-  const xmlFiles = files.filter(f => f && f.name && f.name.toLowerCase().endsWith('.xml'));
-  if (!xmlFiles.length) {
-    setBatchStatusMsg(t('batch_err_no_xml'), true);
-    return;
-  }
-  const payloads = [];
-  for (const f of xmlFiles.slice(0, 128)) {
-    const text = await f.text();
-    const rel = f.webkitRelativePath || f.name;
-    payloads.push({ relpath: rel, system: '', xml_content: text });
-  }
-  const sysHintEl = document.getElementById('batch-gamelist-sys-hint');
-  const hint = sysHintEl ? sysHintEl.value.trim() : '';
-  if (hint && payloads.length === 1) payloads[0].system = hint;
-
-  batchRuntime.gamelistFiles = payloads;
-  try {
-    const r = await apiFetch('/api/v1/batch-scraper/gamelist/parse', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ files: payloads, skip_hidden: true, skip_bios: true })
-    });
-    const d = await r.json();
-    if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
-    batchRuntime.gamelistPreview = d;
-    const summaryEl = document.getElementById('batch-gamelist-summary');
-    if (summaryEl) {
-      summaryEl.innerHTML = `<span class="pill ok">✓ ${Number(d.total_games || 0)} ${esc(t('batch_gl_games_detected'))}</span> ` +
-        (d.systems || []).map(s => `<span class="badge">${esc(s.toUpperCase())}</span>`).join(' ');
-    }
-  } catch (err) {
-    setBatchStatusMsg(String(err.message || err), true);
-  }
-}
-
 export async function startBatchScrapeJob() {
   if (supportsDirectFolderStream() && !batchRuntime.dirHandle) {
     await selectBatchOutputFolder();
     if (!batchRuntime.dirHandle) return;
   }
-  if (batchRuntime.mode === 'recalbox_gamelist' && !batchRuntime.gamelistFiles.length) {
-    setBatchStatusMsg(t('batch_err_need_gamelist'), true);
-    return;
+  if (batchRuntime.mode === 'recalbox_gamelist') {
+    if (!hasSelectedGamelistGames()) {
+      setBatchStatusMsg(t('batch_err_need_gamelist'), true);
+      return;
+    }
+    const slice = getGamelistJobPayloadSlice();
+    batchRuntime.gamelistFiles = slice.files;
+    batchRuntime.selectedGamelistSystems = slice.selectedSystems;
   }
 
   acquireBatchBackgroundKeepAlive();

@@ -108,13 +108,26 @@ import {
   skipSelectedDmd
 } from './tabs/tester_queue.js';
 import {
+  applyGamelistSystemModal,
+  bindGamelistModalEscapeListener,
+  clearAllGamelistSystems,
+  closeGamelistSystemModal,
+  fetchConsoleGamelists,
+  onBatchGamelistFilesSelected,
+  onBatchGamelistSysOverrideChange,
+  openGamelistSystemModal,
+  renderGamelistSummaryBar,
+  renderGamelistSystemModal,
+  selectAllGamelistSystems,
+  toggleGamelistSystemItem
+} from './batch_gamelist.js';
+import {
   attachNewFolderToActiveBatchJob,
   controlActiveBatchJob,
   dismissActiveBatchJob,
   loadBatchFilterOptions,
   onBatchChapterToggleManual,
   onBatchDurationChange,
-  onBatchGamelistFilesSelected,
   onBatchImportDmdProfileChange,
   onBatchResolutionPresetChange,
   onBatchWorkersLiveChange,
@@ -169,6 +182,7 @@ export function setUiLang(lang) {
   loadDomainFilters();
   loadStudioFilters();
   loadBatchFilterOptions();
+  renderGamelistSummaryBar();
   populateBatchDmdProfileSelector();
   updateStudioSliderLabels();
   updateBatchCardSliderLabels();
@@ -181,11 +195,14 @@ export function setUiLang(lang) {
 }
 
 const WINDOW_HANDLERS = {
+  applyGamelistSystemModal,
   applyTagPickerModal,
   attachNewFolderToActiveBatchJob,
+  clearAllGamelistSystems,
   clearAllTagModal,
   clearBatchBubbles,
   clearField,
+  closeGamelistSystemModal,
   closeProfileEditor,
   closeTagPickerModal,
   controlActiveBatchJob,
@@ -196,6 +213,7 @@ const WINDOW_HANDLERS = {
   enqueueCandidate,
   enqueueStudioSim,
   evictOnDemandCache,
+  fetchConsoleGamelists,
   jumpToQueueFromInspector,
   jumpToQueueStudio,
   jumpToStudioChapter,
@@ -210,6 +228,7 @@ const WINDOW_HANDLERS = {
   onBatchChapterToggleManual,
   onBatchDurationChange,
   onBatchGamelistFilesSelected,
+  onBatchGamelistSysOverrideChange,
   onBatchImportDmdProfileChange,
   onBatchResolutionPresetChange,
   onBatchWorkersLiveChange,
@@ -224,6 +243,7 @@ const WINDOW_HANDLERS = {
   onStudioTargetDmdChange,
   onStudioTopDmdChange,
   openCandidateInStudio,
+  openGamelistSystemModal,
   openProfileEditor,
   openStudioForDmd,
   openStudioForDmdDomain,
@@ -239,6 +259,7 @@ const WINDOW_HANDLERS = {
   refreshAll,
   removeQueueItem,
   removeSlotTag,
+  renderGamelistSystemModal,
   renderSourceBadge,
   renderTagPickerOptions,
   requestBatchCardPreviewNow,
@@ -259,6 +280,7 @@ const WINDOW_HANDLERS = {
   saveStudioStyleToDmdProfile,
   scheduleBatchCardPreview,
   scheduleStudioCardPreview,
+  selectAllGamelistSystems,
   selectBatchCardLayout,
   selectBatchOutputFolder,
   selectBatchPreset,
@@ -284,6 +306,7 @@ const WINDOW_HANDLERS = {
   toggleBatchBubble,
   toggleBatchTate,
   toggleDomainSource,
+  toggleGamelistSystemItem,
   togglePwd,
   toggleStudioPlay,
   toggleStudioTate,
@@ -296,6 +319,7 @@ if (typeof window !== 'undefined') {
   Object.assign(window, WINDOW_HANDLERS);
   initApiKeyFromUrl();
   bindTagModalEscapeListener();
+  bindGamelistModalEscapeListener();
   setUiLang(getCurrentUiLang());
   loadHealthAndConfig(true);
   reattachActiveBatchJobOnLoad();

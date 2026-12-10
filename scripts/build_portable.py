@@ -491,6 +491,8 @@ def _base_pyinstaller_args(name: str) -> List[str]:
         "yt_dlp",
         "--collect-data",
         "yt_dlp",
+        "--collect-submodules",
+        "paramiko",
         "--collect-data",
         "certifi",
     ]

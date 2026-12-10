@@ -1331,13 +1331,61 @@
           </div>
         </div>
 
-        <!-- MODE B: RECALBOX GAMELIST.XML UPLOADER -->
+        <!-- MODE B: RECALBOX / BATOCERA / RETROPIE CONSOLE SCAN & GAMELIST.XML -->
         <div id="batch-gamelist-box" style="display:none;margin-bottom:14px">
-          <div class="form-grid-3">
+          <div class="gl-console-panel">
+            <div class="gl-console-title" data-i18n="batch_gl_console_title">🔌 Direct Console Scan (Recalbox / Batocera / RetroPie — Read-Only, Zero ROMs)</div>
+            <div class="gl-console-grid">
+              <div class="field">
+                <label data-i18n="batch_gl_host_lbl">Console IP / Hostname</label>
+                <input type="text" id="batch-gl-host" data-i18n-placeholder="batch_gl_host_ph" placeholder="recalbox.local, batocera.local or 192.168.1.x" onkeydown="if(event.key==='Enter') fetchConsoleGamelists()" />
+              </div>
+              <div class="field">
+                <label data-i18n="batch_gl_preset_lbl">Console System</label>
+                <select id="batch-gl-preset">
+                  <option value="auto" data-i18n="batch_gl_preset_auto">✨ Auto (Recalbox / Batocera / RetroPie)</option>
+                  <option value="recalbox">Recalbox (root / recalboxroot)</option>
+                  <option value="batocera">Batocera (root / linux)</option>
+                  <option value="retropie">RetroPie (pi / raspberry)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label data-i18n="batch_gl_user_lbl">SSH User (optional)</label>
+                <input type="text" id="batch-gl-user" data-i18n-placeholder="batch_gl_user_ph" placeholder="Default (root / pi)" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label data-i18n="batch_gl_pass_lbl">SSH Password (optional)</label>
+                <div class="input-row">
+                  <input type="password" id="batch-gl-pass" data-i18n-placeholder="batch_gl_pass_ph" placeholder="Default password" autocomplete="off" onkeydown="if(event.key==='Enter') fetchConsoleGamelists()" />
+                  <button type="button" class="icon-btn" onclick="togglePwd('batch-gl-pass')" title="Show/Hide">👁️</button>
+                </div>
+              </div>
+              <div class="field gl-scan-btn-wrap">
+                <label>&nbsp;</label>
+                <button type="button" id="btn-batch-gl-scan-console" onclick="fetchConsoleGamelists()" data-i18n="batch_gl_btn_scan_console">🔌 Scan Console</button>
+              </div>
+            </div>
+            <div class="vault-note" data-i18n="batch_gl_console_hint">Leave SSH user & password blank to use default console credentials automatically. Only gamelist.xml files are read, preserving exact folder names (sega32x, snes, naomi...).</div>
+          </div>
+
+          <div class="form-grid-3" style="margin-top:10px">
             <div class="field">
-              <label data-i18n="batch_gl_upload_lbl">Select one or multiple Recalbox / Batocera gamelist.xml files</label>
+              <label data-i18n="batch_gl_dir_lbl">Or import entire roms/ folder (XML only)</label>
+              <input type="file" id="batch-gamelist-dir-input" webkitdirectory directory multiple onchange="onBatchGamelistFilesSelected(this)" />
+            </div>
+            <div class="field">
+              <label data-i18n="batch_gl_upload_lbl">Or select one / multiple gamelist.xml files</label>
               <input type="file" id="batch-gamelist-input" accept=".xml,text/xml,application/xml" multiple onchange="onBatchGamelistFilesSelected(this)" />
             </div>
+            <div class="field">
+              <label data-i18n="batch_gl_sys_hint_lbl">Optional System Override (single XML)</label>
+              <select id="batch-gamelist-sys-hint" onchange="onBatchGamelistSysOverrideChange()">
+                <option value="" data-i18n="batch_gl_sys_auto">✨ Auto (Folder / ROM / XML Header)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-grid-2" style="margin-top:8px">
             <div class="field">
               <label data-i18n="batch_gl_format_lbl">Offline Showcase Container Format</label>
               <select id="batch-gl-output-format">
@@ -1345,12 +1393,10 @@
                 <option value="gif" data-i18n="batch_gl_fmt_gif">🎞️ .gif (RGB888 256-Color — PC/Mac Explorer Preview)</option>
               </select>
             </div>
-            <div class="field">
-              <label data-i18n="batch_gl_sys_hint_lbl">Optional System Override</label>
-              <input type="text" id="batch-gamelist-sys-hint" placeholder="snes, megadrive, neogeo, mame..." />
+            <div class="field" style="justify-content:flex-end">
+              <div id="batch-gamelist-summary" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"></div>
             </div>
           </div>
-          <div id="batch-gamelist-summary" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"></div>
         </div>
 
         <!-- STUDIO RESOLUTION CHIPS + 1-CLICK TATE TOGGLE -->
@@ -1703,6 +1749,32 @@
         <div style="display:flex;gap:8px">
           <button type="button" class="secondary" onclick="closeTagPickerModal()" data-i18n="btn_cancel">Cancel</button>
           <button type="button" onclick="applyTagPickerModal()" data-i18n="btn_apply_tags">✓ Apply Selection</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONSOLE GAMELIST SYSTEM SELECTION POPUP MODAL -->
+  <div id="gamelist-sys-modal" class="modal-backdrop" onclick="if(event.target===this) closeGamelistSystemModal()">
+    <div class="tag-modal" role="dialog" aria-modal="true">
+      <div class="tag-modal-head">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px">
+          <b style="font-size:1.02rem;color:#fff" data-i18n="batch_gl_modal_title">🎯 Choose Systems to Scrape</b>
+          <button type="button" class="secondary mini-btn" onclick="closeGamelistSystemModal()" data-i18n="btn_close">✕ Close</button>
+        </div>
+        <div id="gamelist-sys-modal-sub" style="font-size:0.78rem;color:var(--muted);margin-bottom:10px"></div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <input type="text" id="gamelist-sys-modal-search" oninput="renderGamelistSystemModal()" data-i18n-placeholder="batch_gl_modal_search_ph" placeholder="🔍 Filter systems (sega32x, snes, naomi...)" style="flex:1;min-width:200px;height:36px" />
+          <button type="button" class="secondary mini-btn" onclick="selectAllGamelistSystems()" data-i18n="batch_gl_modal_select_all">✓ Select All</button>
+          <button type="button" class="secondary mini-btn" onclick="clearAllGamelistSystems()" data-i18n="batch_gl_modal_clear_all">✕ Deselect All</button>
+        </div>
+      </div>
+      <div class="tag-modal-body" id="gamelist-sys-modal-body"></div>
+      <div class="tag-modal-foot">
+        <span id="gamelist-sys-modal-count" style="font-size:0.82rem;color:var(--muted)">0 selected</span>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="secondary" onclick="closeGamelistSystemModal()" data-i18n="btn_cancel">Cancel</button>
+          <button type="button" onclick="applyGamelistSystemModal()" data-i18n="batch_gl_modal_apply">✓ Validate Systems</button>
         </div>
       </div>
     </div>

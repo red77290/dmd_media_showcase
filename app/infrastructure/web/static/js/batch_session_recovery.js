@@ -444,6 +444,7 @@ export function buildBatchJobRequestPayload(runtime, useDirectFolder, accentColo
     },
     existing_relpaths: runtime.existingRelpaths || [],
     existing_signatures: runtime.existingSignatures || {},
-    gamelist_files: runtime.mode === 'recalbox_gamelist' ? runtime.gamelistFiles : []
+    gamelist_files: runtime.mode === 'recalbox_gamelist' ? runtime.gamelistFiles : [],
+    selected_systems: runtime.mode === 'recalbox_gamelist' ? (runtime.selectedGamelistSystems || []) : []
   };
 }

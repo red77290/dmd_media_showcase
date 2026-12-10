@@ -30,6 +30,12 @@ from app.domain.batch_scraper_specs import (
     GifEncodingSpec,
 )
 from app.domain.entities import DomainType
+from app.domain.gamelist_catalog import summarize_gamelist_systems
+from app.infrastructure.console_gamelist_fetcher import (
+    ConsoleFetchError,
+    ConsolePreset,
+    fetch_console_gamelists_sync,
+)
 from app.infrastructure.persistence.zip_stream_writer import StreamingZipArchiveBuilder
 
 router = APIRouter(prefix="/api/v1/batch-scraper", tags=["Batch Scraper & Offline Packs"])
@@ -43,6 +49,20 @@ class GamelistXmlFilePayload(BaseModel):
 
 class GamelistParseRequest(BaseModel):
     files: List[GamelistXmlFilePayload] = Field(min_length=1, max_length=128)
+    lang: str = Field(default="en", max_length=8)
+    skip_hidden: bool = True
+    skip_bios: bool = True
+    is_tate: bool = False
+    include_marquee_png_companion: bool = True
+
+
+class ConsoleGamelistFetchRequest(BaseModel):
+    host: str = Field(min_length=1, max_length=255)
+    preset: ConsolePreset = "auto"
+    username: str = Field(default="", max_length=64)
+    password: str = Field(default="", max_length=128)
+    port: int = Field(default=22, ge=1, le=65535)
+    lang: str = Field(default="en", max_length=8)
     skip_hidden: bool = True
     skip_bios: bool = True
     is_tate: bool = False
@@ -119,6 +139,7 @@ class StartBatchJobRequest(BaseModel):
     existing_relpaths: List[str] = Field(default_factory=list, max_length=50000)
     existing_signatures: Dict[str, str] = Field(default_factory=dict)
     gamelist_files: List[GamelistXmlFilePayload] = Field(default_factory=list, max_length=128)
+    selected_systems: List[str] = Field(default_factory=list, max_length=256)
     skip_hidden: bool = True
     skip_bios: bool = True
 
@@ -126,6 +147,40 @@ class StartBatchJobRequest(BaseModel):
 class BatchJobControlRequest(BaseModel):
     action: Literal["pause", "resume", "cancel", "set_workers"]
     max_workers: Optional[int] = Field(default=None, ge=1, le=8)
+
+
+def _build_gamelist_preview_response(
+    entries: list,
+    systems: List[str],
+    is_tate: bool,
+    include_marquee_png_companion: bool,
+    lang: str,
+) -> Dict[str, Any]:
+    dummy_cfg = BatchScrapeConfig(
+        mode="recalbox_gamelist",
+        systems=tuple(systems),
+        include_marquee_png_companion=include_marquee_png_companion,
+        encoding=GifEncodingSpec(width=64 if is_tate else 128, height=128 if is_tate else 32),
+    )
+    planned_dirs = FolderNamingPolicy.plan_initial_directories(dummy_cfg, gamelist_systems=systems)
+    system_details = summarize_gamelist_systems(entries, is_tate=is_tate, lang=lang)
+    return {
+        "total_games": len(entries),
+        "systems": systems,
+        "system_details": system_details,
+        "planned_directories": planned_dirs,
+        "entries_preview": [
+            {
+                "system": e.system,
+                "rom_stem": e.rom_stem,
+                "title": e.title,
+                "year": e.year,
+                "genre": e.genre,
+                "has_synopsis": bool(e.synopsis),
+            }
+            for e in entries[:40]
+        ],
+    }
 
 
 @router.post("/gamelist/parse", summary="Parse Recalbox or Batocera gamelist.xml files")
@@ -142,28 +197,67 @@ async def parse_gamelist_preview(req: GamelistParseRequest) -> Dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    dummy_cfg = BatchScrapeConfig(
-        mode="recalbox_gamelist",
-        systems=tuple(systems),
+    return _build_gamelist_preview_response(
+        entries=entries,
+        systems=systems,
+        is_tate=req.is_tate,
         include_marquee_png_companion=req.include_marquee_png_companion,
-        encoding=GifEncodingSpec(width=64 if req.is_tate else 128, height=128 if req.is_tate else 32),
+        lang=req.lang,
     )
-    planned_dirs = FolderNamingPolicy.plan_initial_directories(dummy_cfg, gamelist_systems=systems)
+
+
+@router.post(
+    "/gamelist/fetch-console",
+    summary="Scan a Recalbox, Batocera, or RetroPie console over LAN to fetch gamelist.xml files",
+)
+async def fetch_console_gamelists(req: ConsoleGamelistFetchRequest) -> Dict[str, Any]:
+    try:
+        res = await asyncio.to_thread(
+            fetch_console_gamelists_sync,
+            req.host,
+            req.preset,
+            req.username,
+            req.password,
+            req.port,
+        )
+    except ConsoleFetchError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    tuples: List[Tuple[str, str, str]] = [
+        (f.relpath, f.system, f.xml_content) for f in res.files
+    ]
+    try:
+        entries, systems = batch_scraper_service.parse_gamelists_preview(
+            tuples,
+            skip_hidden=req.skip_hidden,
+            skip_bios=req.skip_bios,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if not entries:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Connected to {res.host}, but no playable games were found in gamelist.xml files.",
+        )
+
+    preview = _build_gamelist_preview_response(
+        entries=entries,
+        systems=systems,
+        is_tate=req.is_tate,
+        include_marquee_png_companion=req.include_marquee_png_companion,
+        lang=req.lang,
+    )
     return {
-        "total_games": len(entries),
-        "systems": systems,
-        "planned_directories": planned_dirs,
-        "entries_preview": [
-            {
-                "system": e.system,
-                "rom_stem": e.rom_stem,
-                "title": e.title,
-                "year": e.year,
-                "genre": e.genre,
-                "has_synopsis": bool(e.synopsis),
-            }
-            for e in entries[:40]
+        "ok": True,
+        "host": res.host,
+        "detected_os": res.detected_os,
+        "method": res.method,
+        "files": [
+            {"relpath": f.relpath, "system": f.system, "xml_content": f.xml_content}
+            for f in res.files
         ],
+        **preview,
     }
 
 
@@ -197,6 +291,17 @@ async def create_batch_scraper_job(req: StartBatchJobRequest) -> Dict[str, Any]:
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if req.selected_systems:
+            allowed_sys = {
+                FolderNamingPolicy.resolve_showcase_system_folder(s)
+                for s in req.selected_systems
+                if (s or "").strip()
+            }
+            gamelist_entries = [
+                e
+                for e in gamelist_entries
+                if FolderNamingPolicy.resolve_showcase_system_folder(e.system) in allowed_sys
+            ]
         if not gamelist_entries:
             raise HTTPException(status_code=400, detail="No valid game entries found in gamelist.xml.")
 
