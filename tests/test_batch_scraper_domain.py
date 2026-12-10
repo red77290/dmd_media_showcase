@@ -15,7 +15,11 @@ from app.domain.batch_scraper_specs import (
     GifEncodingSpec,
     clamp_batch_video_duration,
 )
-from app.domain.gamelist_catalog import extract_rom_stem, parse_recalbox_gamelist_xml
+from app.domain.gamelist_catalog import (
+    extract_rom_stem,
+    infer_system_from_gamelist_context,
+    parse_recalbox_gamelist_xml,
+)
 
 
 def test_folder_naming_policy_flat_clock_playlists():
@@ -121,6 +125,52 @@ def test_parse_recalbox_gamelist_xml_and_offline_paths():
     assert gif_name == "Super Mario World (USA).gif"
     assert px_dir == "pixelcade/snes"
     assert extract_rom_stem("./cps2/ssf2t.zip") == "ssf2t"
+
+
+def test_infer_system_from_gamelist_filename_affixes_and_rom_paths():
+    assert infer_system_from_gamelist_context(source_relpath="naomi_gamelist.xml") == "naomi"
+    assert infer_system_from_gamelist_context(source_relpath="cps2-gamelist.xml") == "cps2"
+    assert infer_system_from_gamelist_context(source_relpath="gamelist_snes.xml") == "snes"
+    assert infer_system_from_gamelist_context(source_relpath="gamelist-neogeo.xml") == "neogeo"
+    assert infer_system_from_gamelist_context(source_relpath="NAOMI_GAMELIST.xml") == "naomi"
+    assert infer_system_from_gamelist_context(source_relpath="Mega Drive gamelist.xml") == "megadrive"
+    assert infer_system_from_gamelist_context(source_relpath="naomi.gamelist.xml") == "naomi"
+    assert infer_system_from_gamelist_context(source_relpath="gamelist.naomi.xml") == "naomi"
+    assert infer_system_from_gamelist_context(source_relpath="naomi_gamelist (1).xml") == "naomi"
+    assert infer_system_from_gamelist_context(source_relpath="roms/naomi_gamelist/gamelist.xml") == "naomi"
+    assert infer_system_from_gamelist_context(source_relpath="roms/snes/gamelist_backup.xml") == "snes"
+    # Multi-system collection ROM path resolves from directory, never from ROM filename leaf
+    assert (
+        infer_system_from_gamelist_context(
+            source_relpath="gamelist.xml", first_rom_path="./cps2/ssf2t.zip"
+        )
+        == "cps2"
+    )
+    assert (
+        infer_system_from_gamelist_context(
+            source_relpath="gamelist.xml", first_rom_path="./ssf2t.zip"
+        )
+        == "mame"
+    )
+
+    # End-to-end XML parse without <provider> using a suffixed filename
+    xml_no_provider = """<?xml version="1.0"?>
+    <gameList>
+        <game>
+            <path>./ikaruga.zip</path>
+            <name>Ikaruga</name>
+        </game>
+    </gameList>
+    """
+    entries = parse_recalbox_gamelist_xml(xml_no_provider, source_relpath="naomi_gamelist.xml")
+    assert len(entries) == 1
+    assert entries[0].system == "naomi"
+    sc_dir, gif_name, px_dir = FolderNamingPolicy.resolve_offline_showcase_paths(
+        entries[0].system, entries[0].rom_stem, is_tate=False
+    )
+    assert sc_dir == "showcase/naomi"
+    assert gif_name == "ikaruga.gif"
+    assert px_dir == "pixelcade/naomi"
 
 
 def test_parse_recalbox_gamelist_rejects_xml_entities():

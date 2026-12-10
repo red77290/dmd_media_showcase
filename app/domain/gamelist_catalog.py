@@ -13,7 +13,7 @@ from typing import List, Set, Tuple
 import xml.etree.ElementTree as ET
 
 from app.domain.batch_scraper_specs import FolderNamingPolicy
-from app.domain.taxonomy.resolver import resolve_canonical_system
+from app.domain.taxonomy.resolver import SYSTEM_RESOLVER, resolve_canonical_system
 
 _ROM_KNOWN_EXTENSIONS: Set[str] = {
     ".zip",
@@ -96,6 +96,20 @@ _KNOWN_BIOS_STEMS: Set[str] = {
 }
 
 _DOCTYPE_ENTITY_GUARD_RE = re.compile(r"<!ENTITY\b", re.IGNORECASE)
+_GAMELIST_AFFIX_RE = re.compile(r"(?:^gamelist[\s._-]+|[\s._-]+gamelist$)", re.IGNORECASE)
+_COPY_SUFFIX_RE = re.compile(r"\s*\(\d+\)$")
+_GENERIC_GAMELIST_PATH_SEGMENTS: Set[str] = {
+    ".",
+    "..",
+    "roms",
+    "share",
+    "recalbox",
+    "batocera",
+    "userdata",
+    "gamelist",
+    "gamelists",
+    "gamelist.xml",
+}
 
 
 @dataclass(frozen=True)
@@ -168,36 +182,64 @@ def extract_rom_stem(raw_path: str) -> str:
     return FolderNamingPolicy.sanitize_filename_stem(leaf, max_len=92)
 
 
+def _clean_gamelist_segment(raw: str) -> str:
+    """Strip `.xml`, browser copy suffixes (`(1)`), and leading/trailing `gamelist` affixes."""
+    txt = (raw or "").strip()
+    if not txt:
+        return ""
+    if txt.lower().endswith(".xml"):
+        txt = txt[:-4].strip()
+    txt = _COPY_SUFFIX_RE.sub("", txt).strip()
+    while True:
+        stripped = _GAMELIST_AFFIX_RE.sub("", txt).strip(" ._-")
+        if stripped == txt:
+            break
+        txt = stripped
+    if not txt or txt.lower() in _GENERIC_GAMELIST_PATH_SEGMENTS:
+        return ""
+    return txt
+
+
 def infer_system_from_gamelist_context(
     system_hint: str = "",
     source_relpath: str = "",
     provider_system_text: str = "",
     first_rom_path: str = "",
 ) -> str:
-    """Resolve canonical system slug from explicit hint, file path (`roms/snes/gamelist.xml`), or XML header."""
+    """Resolve canonical system slug from explicit hint, file path, or XML header."""
     for raw_cand in (system_hint, provider_system_text):
-        cleaned = (raw_cand or "").strip()
+        cleaned = _clean_gamelist_segment(raw_cand) or (raw_cand or "").strip()
         if cleaned:
             resolved = resolve_canonical_system(cleaned)
             if resolved:
                 return resolved
 
-    for path_like in (source_relpath, first_rom_path):
+    candidates: List[str] = []
+    for path_like, drop_leaf in ((source_relpath, False), (first_rom_path, True)):
         norm = (path_like or "").replace("\\", "/").strip("/")
         if not norm:
             continue
-        parts = [p for p in norm.split("/") if p and p.lower() not in ("roms", "share", "gamelist.xml", ".")]
-        for seg in reversed(parts):
-            if seg.lower().endswith(".xml"):
-                stem_guess = seg[:-4].replace("gamelist_", "").replace("gamelist-", "").strip()
-                if stem_guess and stem_guess.lower() != "gamelist":
-                    res = resolve_canonical_system(stem_guess)
-                    if res:
-                        return res
+        raw_parts = [p for p in norm.split("/") if p]
+        if drop_leaf:
+            raw_parts = raw_parts[:-1]
+        for seg in reversed(raw_parts):
+            if seg.lower() in _GENERIC_GAMELIST_PATH_SEGMENTS:
                 continue
-            res = resolve_canonical_system(seg)
-            if res:
-                return res
+            cleaned_seg = _clean_gamelist_segment(seg)
+            if cleaned_seg:
+                candidates.append(cleaned_seg)
+
+    # Pass 1: prefer any segment matching a known canonical system in RETRO_SYSTEM_CATALOG
+    for cand in candidates:
+        exact = SYSTEM_RESOLVER.resolve_exact(cand)
+        if exact:
+            return exact
+
+    # Pass 2: fallback to first cleaned non-generic candidate (supports custom unlisted systems)
+    for cand in candidates:
+        res = resolve_canonical_system(cand)
+        if res:
+            return res
 
     fallback = (system_hint or provider_system_text or "mame").strip().lower()
     return resolve_canonical_system(fallback) or fallback or "mame"
