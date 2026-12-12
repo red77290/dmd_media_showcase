@@ -19,6 +19,17 @@ import shutil
 import uuid
 from typing import Dict, List, Optional, Sequence, Set, Tuple
 
+from app.application.batch_supervisor_helpers import (
+    build_random_filter_buckets,
+    prune_finished_batch_jobs,
+    record_showcase_item_failure,
+)
+from app.application.marquee_pack_service import (
+    MarqueePackService,
+    compute_gamelist_total_target,
+    marquee_pack_service,
+    run_recalbox_gamelist_supervisor,
+)
 from app.application.source_chain_service import DomainSourceChainService, source_chain_service
 from app.domain.aggregates.batch_job import BatchArtifactDescriptor, BatchScrapeJob
 from app.domain.batch_scraper_specs import (
@@ -194,18 +205,21 @@ class BatchScraperService:
         g_entries = list(gamelist_entries or [])
         norm_enc = config.encoding.normalized()
         max_w = max(1, min(8, int(config.max_workers or 2)))
+        base_cfg = replace(config, encoding=norm_enc, max_workers=max_w)
         norm_cfg = replace(
-            config,
-            encoding=norm_enc,
-            max_workers=max_w,
+            base_cfg,
             target_count=(
-                len(g_entries)
+                compute_gamelist_total_target(base_cfg, g_entries)
                 if config.mode == "recalbox_gamelist"
                 else max(1, min(10000, int(config.target_count or 100)))
             ),
         )
 
-        g_systems = sorted({e.system for e in g_entries}) if g_entries else None
+        g_systems = (
+            sorted({e.recalbox_folder if norm_cfg.marquee_options.preserve_recalbox_folders else e.system for e in g_entries})
+            if g_entries
+            else None
+        )
         planned_dirs = FolderNamingPolicy.plan_initial_directories(norm_cfg, gamelist_systems=g_systems)
 
         # Persistent disk spool (`/app/data/.batch_spool/`): allows jobs to run autonomously to 100%
@@ -243,6 +257,60 @@ class BatchScraperService:
     def get_job_snapshot(self, job_id: str) -> Optional[Dict[str, object]]:
         ctx = self._jobs.get(job_id)
         return ctx.job.snapshot() if ctx is not None else None
+
+    def get_job_issues_report(
+        self,
+        job_id: str,
+        category: Optional[str] = None,
+        limit: int = 500,
+    ) -> Optional[Dict[str, object]]:
+        ctx = self._jobs.get(job_id)
+        if ctx is None:
+            return None
+        return {
+            "job_id": job_id,
+            "status": ctx.job.status,
+            "can_resume": ctx.job.can_resume(),
+            "summary": ctx.job.issues_summary(),
+            "issues": ctx.job.issues_report(category=category, limit=limit),
+        }
+
+    async def retry_job_issues(
+        self,
+        job_id: str,
+        item_keys: Optional[Sequence[str]] = None,
+        only_transient: bool = False,
+        include_abandoned: bool = False,
+    ) -> Optional[Dict[str, object]]:
+        ctx = self._jobs.get(job_id)
+        if ctx is None:
+            return None
+        async with ctx.cond:
+            queued = ctx.job.requeue_issues(
+                item_keys=item_keys,
+                only_transient=only_transient,
+                include_abandoned=include_abandoned,
+            )
+            ctx.cond.notify_all()
+        if queued and (ctx.runner_task is None or ctx.runner_task.done()) and ctx.job.status == "running":
+            ctx.runner_task = asyncio.create_task(self._run_job_supervisor(ctx))
+        self._persist_jobs_state()
+        return {"queued_count": len(queued), "job": ctx.job.snapshot()}
+
+    async def abandon_job_issues(
+        self,
+        job_id: str,
+        item_keys: Optional[Sequence[str]] = None,
+        only_not_found: bool = False,
+    ) -> Optional[Dict[str, object]]:
+        ctx = self._jobs.get(job_id)
+        if ctx is None:
+            return None
+        async with ctx.cond:
+            changed = ctx.job.abandon_issues(item_keys=item_keys, only_not_found=only_not_found)
+            ctx.cond.notify_all()
+        self._persist_jobs_state()
+        return {"abandoned_count": changed, "job": ctx.job.snapshot()}
 
     def list_active_jobs(self) -> List[Dict[str, object]]:
         self._prune_finished_jobs()
@@ -286,6 +354,12 @@ class BatchScraperService:
         if ctx is None:
             return None
         async with ctx.cond:
+            # Drop unacked relpaths from completed_relpaths before spool purge so Resume regenerates them cleanly
+            unacked_rels = {_normalize_relpath_key(d.relpath) for d in ctx.job.unacked_after(0)}
+            if unacked_rels:
+                ctx.job.completed_relpaths = [
+                    p for p in ctx.job.completed_relpaths if _normalize_relpath_key(p) not in unacked_rels
+                ]
             ctx.job.cancel()
             ctx.cond.notify_all()
         try:
@@ -364,56 +438,11 @@ class BatchScraperService:
             return ctx.job.snapshot(), ready
 
     def _prune_finished_jobs(self, max_kept: int = 8, acked_idle_s: float = 3600.0, unacked_ttl_s: float = 86400.0) -> None:
-        import time as _time
-
-        now_mono = _time.monotonic()
-        finished = [
-            jid
-            for jid, c in self._jobs.items()
-            if c.job.status in ("completed", "cancelled", "failed")
-        ]
-        pruned_any = False
-        for jid in list(finished):
-            c = self._jobs.get(jid)
-            if not c or not c.job.finished_at:
-                continue
-            ttl = unacked_ttl_s if c.job.unacked_count > 0 else acked_idle_s
-            if (now_mono - c.job.finished_at) > ttl:
-                self.artifact_queue.purge_job(jid)
-                self._jobs.pop(jid, None)
-                finished.remove(jid)
-                pruned_any = True
-        acked_finished = [jid for jid in finished if self._jobs.get(jid) and self._jobs[jid].job.unacked_count == 0]
-        while len(self._jobs) > max_kept and acked_finished:
-            old_id = acked_finished.pop(0)
-            self.artifact_queue.purge_job(old_id)
-            self._jobs.pop(old_id, None)
-            pruned_any = True
-        if pruned_any:
+        if prune_finished_batch_jobs(self._jobs, self.artifact_queue, max_kept, acked_idle_s, unacked_ttl_s):
             self._persist_jobs_state()
 
     def _build_random_buckets(self, cfg: BatchScrapeConfig) -> List[FilterCriteria]:
-        base = cfg.to_filter_criteria()
-        if cfg.domain != "games":
-            genres = [g for g in cfg.genres if g and g != "all"]
-            if not genres:
-                return [base]
-            return [replace(base, genres=[g]) for g in genres]
-
-        systems = [s for s in cfg.systems if s and s != "all"] or list(base.systems)
-        genres = [g for g in cfg.genres if g and g != "all"]
-        buckets: List[FilterCriteria] = []
-        if genres and systems:
-            for s in systems:
-                for g in genres:
-                    buckets.append(replace(base, systems=[s], genres=[g]))
-        elif genres:
-            for g in genres:
-                buckets.append(replace(base, systems=[], genres=[g]))
-        else:
-            for s in systems:
-                buckets.append(replace(base, systems=[s]))
-        return buckets or [base]
+        return build_random_filter_buckets(cfg)
 
     async def _resolve_gamelist_candidate(
         self,
@@ -450,11 +479,15 @@ class BatchScraperService:
         companion_relpath: str,
         export_marquee_png: bool,
         superseded_relpath: str = "",
+        item_key: str = "",
+        raw_system: str = "",
+        rom_stem: str = "",
     ) -> None:
         cfg = ctx.job.meta
         eff_enc = replace(cfg.encoding, output_format=cfg.effective_output_format())
-        token = uuid.uuid4().hex[:10]
-        scratch_dir = self.artifact_queue.create_worker_scratch_dir(ctx.job.job_id, token)
+        scratch_dir = self.artifact_queue.create_worker_scratch_dir(ctx.job.job_id, uuid.uuid4().hex[:10])
+        target_rel = f"{rel_dir}/{filename}".strip("/")
+        cand_sys = str((cand.extra_meta or {}).get("system") or "")
         try:
             composed = await self.composer.compose_candidate_gif(
                 candidate=cand,
@@ -468,11 +501,14 @@ class BatchScraperService:
                 return
             if composed is None or not composed.gif_path.exists():
                 async with ctx.cond:
-                    ctx.job.record_failure(f"No valid media produced for '{cand.title}'")
+                    record_showcase_item_failure(
+                        ctx.job, item_key, raw_system, cand.title, target_rel,
+                        f"No valid media produced for '{cand.title}'", rom_stem, cand_sys,
+                    )
                     ctx.cond.notify_all()
                 return
 
-            raw_sys = str((cand.extra_meta or {}).get("system") or cand.badge or "")
+            raw_sys = cand_sys or cand.badge or ""
             raw_gen = str(
                 (cand.extra_meta or {}).get("canonical_genre")
                 or (cand.extra_meta or {}).get("genre")
@@ -483,6 +519,8 @@ class BatchScraperService:
             async with ctx.cond:
                 if ctx.job.status == "cancelled":
                     return
+                if item_key:
+                    ctx.job.resolve_issue(item_key)
                 eff_comp_rel = companion_relpath if composed.marquee_png_path else ""
                 desc = ctx.job.record_artifact_ready(
                     rel_dir=rel_dir,
@@ -514,7 +552,10 @@ class BatchScraperService:
         except Exception as exc:
             logger.warning("[BATCH] Worker error on '%s': %s", cand.title, exc)
             async with ctx.cond:
-                ctx.job.record_failure(f"{cand.title}: {exc}")
+                record_showcase_item_failure(
+                    ctx.job, item_key, raw_system, cand.title, target_rel,
+                    f"{cand.title}: {exc}", rom_stem, cand_sys,
+                )
                 ctx.cond.notify_all()
         finally:
             shutil.rmtree(scratch_dir, ignore_errors=True)
@@ -544,74 +585,26 @@ class BatchScraperService:
 
         try:
             if cfg.mode == "recalbox_gamelist":
-                out_ext = ".dmdz" if cfg.effective_output_format() == "dmdz" else ".gif"
-                queue_entries = list(ctx.gamelist_entries)
-                idx = 0
-                while idx < len(queue_entries):
-                    async with ctx.cond:
-                        while (
-                            ctx.job.status == "paused"
-                            or (
-                                ctx.job.status == "running"
-                                and (
-                                    ctx.job.active_workers >= ctx.job.max_workers
-                                    or not ctx.job.has_spool_capacity()
-                                )
-                            )
-                        ):
-                            await ctx.cond.wait()
-                        if ctx.job.status in ("cancelled", "failed"):
-                            break
-
-                        entry = queue_entries[idx]
-                        idx += 1
-                        sc_dir, media_name, px_dir = FolderNamingPolicy.resolve_offline_showcase_paths(
-                            entry.system, entry.rom_stem, is_tate=is_tate, ext=out_ext
-                        )
-                        target_rel = _normalize_relpath_key(f"{sc_dir}/{media_name}")
-                        if target_rel in already_done_in_job:
-                            continue
-                        should_skip, superseded_rel = existing_idx.evaluate(
-                            target_rel, cfg.override_existing, target_sig
-                        )
-                        if should_skip:
-                            ctx.job.record_skipped_existing(1)
-                            ctx.cond.notify_all()
-                            continue
-
-                        used_relpaths.add(target_rel)
-                        ctx.job.on_worker_enter()
-                        ctx.cond.notify_all()
-
-                    async def _gamelist_worker(
-                        ge: GamelistGameEntry,
-                        r_dir: str,
-                        f_name: str,
-                        p_dir: str,
-                        sup_rel: str,
-                    ) -> None:
-                        cand = await self._resolve_gamelist_candidate(ge, cfg)
-                        comp_rel = (
-                            f"{p_dir}/{FolderNamingPolicy.sanitize_filename_stem(ge.rom_stem, 92)}.png"
-                            if cfg.include_marquee_png_companion
-                            else ""
-                        )
-                        await self._process_one_item(
-                            ctx=ctx,
-                            cand=cand,
-                            rel_dir=r_dir,
-                            filename=f_name,
-                            companion_relpath=comp_rel,
-                            export_marquee_png=cfg.include_marquee_png_companion,
-                            superseded_relpath=sup_rel,
-                        )
-
-                    t = asyncio.create_task(
-                        _gamelist_worker(entry, sc_dir, media_name, px_dir, superseded_rel)
-                    )
-                    in_flight_tasks.add(t)
-                    t.add_done_callback(in_flight_tasks.discard)
-
+                mq_svc = (
+                    MarqueePackService(chain_service=self.chain_service)
+                    if self._chain is not None
+                    else marquee_pack_service
+                )
+                await run_recalbox_gamelist_supervisor(
+                    job=ctx.job,
+                    cond=ctx.cond,
+                    gamelist_entries=ctx.gamelist_entries,
+                    existing_idx=existing_idx,
+                    already_done_in_job=already_done_in_job,
+                    used_relpaths=used_relpaths,
+                    in_flight_tasks=in_flight_tasks,
+                    target_sig=target_sig,
+                    artifact_queue=self.artifact_queue,
+                    persist_fn=self._persist_jobs_state,
+                    resolve_candidate_fn=self._resolve_gamelist_candidate,
+                    process_showcase_item_fn=lambda **kw: self._process_one_item(ctx=ctx, **kw),
+                    marquee_svc=mq_svc,
+                )
             else:
                 # Random Filter Batch Mode (`<system>_<genre>/*.gif`)
                 buckets = self._build_random_buckets(cfg)

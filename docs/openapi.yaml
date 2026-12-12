@@ -1205,6 +1205,126 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/batch-scraper/jobs/{job_id}/report:
+    get:
+      tags:
+      - Batch Scraper & Offline Packs
+      summary: Inspect missing and temporary-error report for a Batch job
+      operationId: get_batch_scraper_job_report_api_v1_batch_scraper_jobs__job_id__report_get
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Job Id
+      - name: category
+        in: query
+        required: false
+        schema:
+          enum:
+          - all
+          - transient_error
+          - not_found
+          - abandoned
+          type: string
+          default: all
+          title: Category
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 5000
+          minimum: 1
+          default: 500
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Get Batch Scraper Job Report Api V1 Batch Scraper
+                  Jobs  Job Id  Report Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/batch-scraper/jobs/{job_id}/issues/retry:
+    post:
+      tags:
+      - Batch Scraper & Offline Packs
+      summary: Force retry of temporary errors or selected missing items
+      operationId: retry_batch_scraper_job_issues_api_v1_batch_scraper_jobs__job_id__issues_retry_post
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Job Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchIssuesRetryRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Retry Batch Scraper Job Issues Api V1 Batch Scraper
+                  Jobs  Job Id  Issues Retry Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/batch-scraper/jobs/{job_id}/issues/abandon:
+    post:
+      tags:
+      - Batch Scraper & Offline Packs
+      summary: Mark selected or all not-found items as permanently abandoned
+      operationId: abandon_batch_scraper_job_issues_api_v1_batch_scraper_jobs__job_id__issues_abandon_post
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Job Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchIssuesAbandonRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Abandon Batch Scraper Job Issues Api V1 Batch Scraper
+                  Jobs  Job Id  Issues Abandon Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/batch-scraper/jobs/{job_id}/control:
     post:
       tags:
@@ -1381,6 +1501,76 @@ paths:
           content:
             application/json:
               schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/marquees/publishers/defaults:
+    get:
+      tags:
+      - Batch Scraper & Offline Packs
+      summary: List default Recalbox arcade publishers and logo queries
+      operationId: list_default_arcade_publishers_api_v1_marquees_publishers_defaults_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response List Default Arcade Publishers Api V1 Marquees Publishers
+                  Defaults Get
+  /api/v1/marquees/candidates:
+    post:
+      tags:
+      - Batch Scraper & Offline Packs
+      summary: Discover candidate marquee or brand logo URLs
+      operationId: discover_marquee_candidates_api_v1_marquees_candidates_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarqueeCandidatesRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Discover Marquee Candidates Api V1 Marquees Candidates
+                  Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/marquees/render:
+    post:
+      tags:
+      - Batch Scraper & Offline Packs
+      summary: Convert an artwork URL or uploaded image into a pixel-perfect LED marquee
+      operationId: render_pixel_perfect_marquee_api_v1_marquees_render_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarqueeRenderRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                title: Response Render Pixel Perfect Marquee Api V1 Marquees Render
+                  Post
         '422':
           description: Validation Error
           content:
@@ -2226,6 +2416,42 @@ components:
           title: Trust Proxy Headers
       type: object
       title: AdminServerConfigPayload
+    BatchIssuesAbandonRequest:
+      properties:
+        item_keys:
+          anyOf:
+          - items:
+              type: string
+            type: array
+            maxItems: 5000
+          - type: 'null'
+          title: Item Keys
+        only_not_found:
+          type: boolean
+          title: Only Not Found
+          default: false
+      type: object
+      title: BatchIssuesAbandonRequest
+    BatchIssuesRetryRequest:
+      properties:
+        item_keys:
+          anyOf:
+          - items:
+              type: string
+            type: array
+            maxItems: 5000
+          - type: 'null'
+          title: Item Keys
+        only_transient:
+          type: boolean
+          title: Only Transient
+          default: false
+        include_abandoned:
+          type: boolean
+          title: Include Abandoned
+          default: false
+      type: object
+      title: BatchIssuesRetryRequest
     BatchJobControlRequest:
       properties:
         action:
@@ -3291,6 +3517,191 @@ components:
       - avg_job_duration_s
       - providers_configured
       title: HealthResponse
+    MarqueeCandidatesRequest:
+      properties:
+        kind:
+          type: string
+          enum:
+          - game
+          - system
+          - publisher
+          title: Kind
+          default: game
+        system:
+          type: string
+          maxLength: 80
+          title: System
+          default: ''
+        query:
+          type: string
+          maxLength: 200
+          title: Query
+          default: ''
+        rom_stem:
+          type: string
+          maxLength: 160
+          title: Rom Stem
+          default: ''
+        lang:
+          type: string
+          maxLength: 8
+          title: Lang
+          default: fr
+        limit:
+          type: integer
+          maximum: 20.0
+          minimum: 1.0
+          title: Limit
+          default: 8
+      type: object
+      title: MarqueeCandidatesRequest
+    MarqueePackOptionsPayload:
+      properties:
+        include_games:
+          type: boolean
+          title: Include Games
+          default: true
+        include_systems:
+          type: boolean
+          title: Include Systems
+          default: false
+        include_publishers:
+          type: boolean
+          title: Include Publishers
+          default: false
+        fit_strategy:
+          type: string
+          enum:
+          - auto
+          - static_png
+          - scroll_v_gif
+          - scroll_h_gif
+          title: Fit Strategy
+          default: auto
+        only_missing_from_pixelcade:
+          type: boolean
+          title: Only Missing From Pixelcade
+          default: false
+        preserve_recalbox_folders:
+          type: boolean
+          title: Preserve Recalbox Folders
+          default: true
+        publishers:
+          items:
+            type: string
+          type: array
+          maxItems: 128
+          title: Publishers
+      type: object
+      title: MarqueePackOptionsPayload
+    MarqueeRenderRequest:
+      properties:
+        image_url:
+          type: string
+          maxLength: 1024
+          title: Image Url
+          default: ''
+        image_b64:
+          type: string
+          maxLength: 16000000
+          title: Image B64
+          default: ''
+        width:
+          type: integer
+          maximum: 512.0
+          minimum: 16.0
+          title: Width
+          default: 128
+        height:
+          type: integer
+          maximum: 512.0
+          minimum: 16.0
+          title: Height
+          default: 32
+        strategy:
+          type: string
+          enum:
+          - auto
+          - static_png
+          - scroll_v_gif
+          - scroll_h_gif
+          title: Strategy
+          default: auto
+        alpha_threshold:
+          type: integer
+          maximum: 245.0
+          minimum: 1.0
+          title: Alpha Threshold
+          default: 96
+        remove_light_bg:
+          type: boolean
+          title: Remove Light Bg
+          default: true
+        light_bg_threshold:
+          type: integer
+          maximum: 250.0
+          minimum: 160.0
+          title: Light Bg Threshold
+          default: 212
+        trim_dark_threshold:
+          type: integer
+          maximum: 64.0
+          minimum: 0.0
+          title: Trim Dark Threshold
+          default: 14
+        led_boost:
+          type: boolean
+          title: Led Boost
+          default: true
+        sharpen:
+          type: boolean
+          title: Sharpen
+          default: true
+        max_colors:
+          type: integer
+          maximum: 256.0
+          minimum: 0.0
+          title: Max Colors
+          default: 64
+        dither:
+          type: boolean
+          title: Dither
+          default: false
+        scroll_fps:
+          type: integer
+          maximum: 30.0
+          minimum: 8.0
+          title: Scroll Fps
+          default: 18
+        hold_seconds:
+          type: number
+          maximum: 3.0
+          minimum: 0.2
+          title: Hold Seconds
+          default: 1.1
+        scroll_style:
+          type: string
+          enum:
+          - pingpong
+          - loop
+          title: Scroll Style
+          default: pingpong
+        max_gif_bytes:
+          type: integer
+          maximum: 1500000.0
+          minimum: 32000.0
+          title: Max Gif Bytes
+          default: 220000
+        prefer_scroll_for_poster:
+          type: boolean
+          title: Prefer Scroll For Poster
+          default: false
+        return_binary:
+          type: boolean
+          title: Return Binary
+          default: false
+      type: object
+      title: MarqueeRenderRequest
     MediaAssetsUrls:
       properties:
         poster_png:
@@ -4307,6 +4718,15 @@ components:
           - recalbox_gamelist
           title: Mode
           default: random_filter
+        gamelist_content_mode:
+          type: string
+          enum:
+          - auto
+          - showcase_only
+          - marquee_only
+          - both
+          title: Gamelist Content Mode
+          default: auto
         delivery_mode:
           type: string
           enum:
@@ -4397,6 +4817,16 @@ components:
           type: boolean
           title: Include Marquee Png Companion
           default: true
+        marquee_options:
+          anyOf:
+          - $ref: '#/components/schemas/MarqueePackOptionsPayload'
+          - type: 'null'
+        manufacturers:
+          items:
+            type: string
+          type: array
+          maxItems: 128
+          title: Manufacturers
         override_existing:
           type: boolean
           title: Override Existing

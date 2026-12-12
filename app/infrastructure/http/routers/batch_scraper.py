@@ -27,10 +27,12 @@ from app.domain.batch_scraper_specs import (
     BatchScrapeMode,
     ChapterSelectionSpec,
     FolderNamingPolicy,
+    GamelistContentMode,
     GifEncodingSpec,
 )
 from app.domain.entities import DomainType
 from app.domain.gamelist_catalog import summarize_gamelist_systems
+from app.domain.marquee_pack_specs import MarqueeFitStrategy, MarqueePackOptions
 from app.infrastructure.console_gamelist_fetcher import (
     ConsoleFetchError,
     ConsolePreset,
@@ -67,6 +69,16 @@ class ConsoleGamelistFetchRequest(BaseModel):
     skip_bios: bool = True
     is_tate: bool = False
     include_marquee_png_companion: bool = True
+
+
+class MarqueePackOptionsPayload(BaseModel):
+    include_games: bool = True
+    include_systems: bool = False
+    include_publishers: bool = False
+    fit_strategy: MarqueeFitStrategy = "auto"
+    only_missing_from_pixelcade: bool = False
+    preserve_recalbox_folders: bool = True
+    publishers: List[str] = Field(default_factory=list, max_length=128)
 
 
 class ChapterOverridesPayload(BaseModel):
@@ -117,6 +129,7 @@ class GifEncodingPayload(BaseModel):
 
 class StartBatchJobRequest(BaseModel):
     mode: BatchScrapeMode = "random_filter"
+    gamelist_content_mode: GamelistContentMode = "auto"
     delivery_mode: Literal["direct_folder", "zip_stream"] = "direct_folder"
     domain: DomainType = "games"
     lang: str = Field(default="fr", max_length=8)
@@ -132,6 +145,8 @@ class StartBatchJobRequest(BaseModel):
     safe_ascii_folders: bool = False
     wrap_orientation_root: bool = False
     include_marquee_png_companion: bool = True
+    marquee_options: Optional[MarqueePackOptionsPayload] = None
+    manufacturers: List[str] = Field(default_factory=list, max_length=128)
     override_existing: bool = False
     preset: BatchPresetId = "full_showcase"
     chapters: Optional[ChapterOverridesPayload] = None
@@ -147,6 +162,17 @@ class StartBatchJobRequest(BaseModel):
 class BatchJobControlRequest(BaseModel):
     action: Literal["pause", "resume", "cancel", "set_workers"]
     max_workers: Optional[int] = Field(default=None, ge=1, le=8)
+
+
+class BatchIssuesRetryRequest(BaseModel):
+    item_keys: Optional[List[str]] = Field(default=None, max_length=5000)
+    only_transient: bool = False
+    include_abandoned: bool = False
+
+
+class BatchIssuesAbandonRequest(BaseModel):
+    item_keys: Optional[List[str]] = Field(default=None, max_length=5000)
+    only_not_found: bool = False
 
 
 def _build_gamelist_preview_response(
@@ -253,6 +279,7 @@ async def fetch_console_gamelists(req: ConsoleGamelistFetchRequest) -> Dict[str,
         "host": res.host,
         "detected_os": res.detected_os,
         "method": res.method,
+        "manufacturers": list(res.manufacturers),
         "files": [
             {"relpath": f.relpath, "system": f.system, "xml_content": f.xml_content}
             for f in res.files
@@ -274,35 +301,47 @@ async def create_batch_scraper_job(req: StartBatchJobRequest) -> Dict[str, Any]:
         if req.max_workers > 0
         else max(1, min(8, settings.effective_max_workers))
     )
+    mq_opts = (
+        MarqueePackOptions.from_dict(req.marquee_options.model_dump())
+        if req.marquee_options is not None
+        else MarqueePackOptions()
+    )
+    is_brand_only_marquee = (
+        req.mode == "recalbox_gamelist"
+        and req.gamelist_content_mode == "marquee_only"
+        and not mq_opts.include_games
+        and (mq_opts.include_systems or mq_opts.include_publishers)
+    )
 
     gamelist_entries = []
     if req.mode == "recalbox_gamelist":
-        if not req.gamelist_files:
+        if not req.gamelist_files and not is_brand_only_marquee:
             raise HTTPException(
                 status_code=400,
                 detail="At least one gamelist.xml file is required in recalbox_gamelist mode.",
             )
-        tuples = [(f.relpath, f.system, f.xml_content) for f in req.gamelist_files]
-        try:
-            gamelist_entries, _ = batch_scraper_service.parse_gamelists_preview(
-                tuples,
-                skip_hidden=req.skip_hidden,
-                skip_bios=req.skip_bios,
-            )
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if req.selected_systems:
-            allowed_sys = {
-                FolderNamingPolicy.resolve_showcase_system_folder(s)
-                for s in req.selected_systems
-                if (s or "").strip()
-            }
-            gamelist_entries = [
-                e
-                for e in gamelist_entries
-                if FolderNamingPolicy.resolve_showcase_system_folder(e.system) in allowed_sys
-            ]
-        if not gamelist_entries:
+        if req.gamelist_files:
+            tuples = [(f.relpath, f.system, f.xml_content) for f in req.gamelist_files]
+            try:
+                gamelist_entries, _ = batch_scraper_service.parse_gamelists_preview(
+                    tuples,
+                    skip_hidden=req.skip_hidden,
+                    skip_bios=req.skip_bios,
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            if req.selected_systems:
+                allowed_sys = {
+                    FolderNamingPolicy.resolve_showcase_system_folder(s)
+                    for s in req.selected_systems
+                    if (s or "").strip()
+                }
+                gamelist_entries = [
+                    e
+                    for e in gamelist_entries
+                    if FolderNamingPolicy.resolve_showcase_system_folder(e.system) in allowed_sys
+                ]
+        if not gamelist_entries and not is_brand_only_marquee:
             raise HTTPException(status_code=400, detail="No valid game entries found in gamelist.xml.")
 
     sig_pairs = tuple(
@@ -312,12 +351,18 @@ async def create_batch_scraper_job(req: StartBatchJobRequest) -> Dict[str, Any]:
             if k and v
         )[:50000]
     )
+    eff_companion = (
+        req.include_marquee_png_companion
+        if req.gamelist_content_mode == "auto"
+        else req.gamelist_content_mode in ("both", "marquee_only")
+    )
     cfg = BatchScrapeConfig(
         mode=req.mode,
+        gamelist_content_mode=req.gamelist_content_mode,
         delivery_mode=req.delivery_mode,
         domain=req.domain,
         lang=req.lang,
-        systems=tuple(req.systems),
+        systems=tuple(req.selected_systems or req.systems),
         genres=tuple(req.genres),
         decades=tuple(req.decades),
         min_rating=req.min_rating,
@@ -328,7 +373,9 @@ async def create_batch_scraper_job(req: StartBatchJobRequest) -> Dict[str, Any]:
         folder_template=req.folder_template,
         safe_ascii_folders=req.safe_ascii_folders,
         wrap_orientation_root=req.wrap_orientation_root,
-        include_marquee_png_companion=req.include_marquee_png_companion,
+        include_marquee_png_companion=eff_companion,
+        marquee_options=mq_opts,
+        manufacturers=tuple(req.manufacturers),
         override_existing=req.override_existing,
         chapters=chapters_spec,
         encoding=enc_spec,
@@ -355,6 +402,43 @@ async def get_batch_scraper_job(job_id: str) -> Dict[str, Any]:
     if snap is None:
         raise HTTPException(status_code=404, detail="Batch job not found")
     return snap
+
+
+@router.get("/jobs/{job_id}/report", summary="Inspect missing and temporary-error report for a Batch job")
+async def get_batch_scraper_job_report(
+    job_id: str,
+    category: Literal["all", "transient_error", "not_found", "abandoned"] = Query(default="all"),
+    limit: int = Query(default=500, ge=1, le=5000),
+) -> Dict[str, Any]:
+    rep = batch_scraper_service.get_job_issues_report(job_id, category=category, limit=limit)
+    if rep is None:
+        raise HTTPException(status_code=404, detail="Batch job not found")
+    return {"ok": True, **rep}
+
+
+@router.post("/jobs/{job_id}/issues/retry", summary="Force retry of temporary errors or selected missing items")
+async def retry_batch_scraper_job_issues(job_id: str, req: BatchIssuesRetryRequest) -> Dict[str, Any]:
+    res = await batch_scraper_service.retry_job_issues(
+        job_id=job_id,
+        item_keys=req.item_keys,
+        only_transient=req.only_transient,
+        include_abandoned=req.include_abandoned,
+    )
+    if res is None:
+        raise HTTPException(status_code=404, detail="Batch job not found")
+    return {"ok": True, **res}
+
+
+@router.post("/jobs/{job_id}/issues/abandon", summary="Mark selected or all not-found items as permanently abandoned")
+async def abandon_batch_scraper_job_issues(job_id: str, req: BatchIssuesAbandonRequest) -> Dict[str, Any]:
+    res = await batch_scraper_service.abandon_job_issues(
+        job_id=job_id,
+        item_keys=req.item_keys,
+        only_not_found=req.only_not_found,
+    )
+    if res is None:
+        raise HTTPException(status_code=404, detail="Batch job not found")
+    return {"ok": True, **res}
 
 
 @router.post("/jobs/{job_id}/control", summary="Pause, resume, cancel, or resize workers on a Batch job")
@@ -451,11 +535,13 @@ async def download_staged_batch_artifact(
         rel_hdr = staged.companion_relpath
     else:
         target_path = staged.gif_path
-        media_type = (
-            "application/octet-stream"
-            if staged.filename.lower().endswith(".dmdz")
-            else "image/gif"
-        )
+        lower_fn = staged.filename.lower()
+        if lower_fn.endswith(".dmdz"):
+            media_type = "application/octet-stream"
+        elif lower_fn.endswith(".png"):
+            media_type = "image/png"
+        else:
+            media_type = "image/gif"
         rel_hdr = f"{staged.rel_dir}/{staged.filename}".strip("/")
 
     if ack:
@@ -519,7 +605,7 @@ async def stream_batch_job_zip(job_id: str) -> StreamingResponse:
                 staged = batch_scraper_service.get_staged_artifact(job_id, desc.seq)
                 if staged is None:
                     continue
-                if desc.rel_dir.startswith(("showcase/", "showcase_tate/")):
+                if desc.rel_dir.startswith(("showcase/", "showcase_tate/", "pixelcade/")):
                     is_clock_mode = False
                 if desc.rel_dir.startswith(("gifs_tate/", "showcase_tate/")):
                     is_tate = True

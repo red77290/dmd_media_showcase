@@ -13,6 +13,14 @@ from app.domain.ports.card_renderer import ICardPreviewRendererPort
 from app.domain.ports.control_gateway import IMqttControlGatewayPort
 from app.domain.ports.default_ports import PortProviderRegistry, default_port_registry
 from app.domain.ports.frame_streamer import IFrameStreamerPort
+from app.domain.ports.marquee_ports import (
+    IBrandLogoSourcePort,
+    IMarqueeRendererPort,
+    IPixelcadeCatalogPort,
+    MarqueeArtworkCandidate,
+    MarqueeRenderOptions,
+    RenderedMarqueeAsset,
+)
 from app.domain.ports.media_transcoder import ConversionAbortedError, IMediaTranscoderPort
 from app.domain.ports.on_demand_cache import CachedOnDemandPackage, IOnDemandCachePort
 from app.domain.ports.profile_repository import IDmdProfileRepository
@@ -27,18 +35,24 @@ __all__ = [
     "ConversionAbortedError",
     "IBatchGifComposerPort",
     "IBatchJobRepositoryPort",
+    "IBrandLogoSourcePort",
     "ICardPreviewRendererPort",
     "IDmdProfileRepository",
     "IEphemeralArtifactQueuePort",
     "IFrameStreamerPort",
+    "IMarqueeRendererPort",
     "IMediaTranscoderPort",
     "IMqttControlGatewayPort",
     "IOnDemandCachePort",
+    "IPixelcadeCatalogPort",
     "IScraperReferentialStrategy",
     "IScraperRegistryPort",
     "IScraperSource",
     "ISeenHistoryRepository",
+    "MarqueeArtworkCandidate",
+    "MarqueeRenderOptions",
     "PortProviderRegistry",
+    "RenderedMarqueeAsset",
     "StagedBatchFiles",
     "default_port_registry",
 ]

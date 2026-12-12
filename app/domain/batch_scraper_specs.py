@@ -11,9 +11,11 @@ import re
 from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple, Union
 
 from app.domain.entities import DomainType, FilterCriteria, PanelGeometry
+from app.domain.marquee_pack_specs import MarqueePackOptions, sanitize_recalbox_folder
 from app.domain.taxonomy.resolver import resolve_canonical_genre, resolve_canonical_system
 
 BatchScrapeMode = Literal["random_filter", "recalbox_gamelist"]
+GamelistContentMode = Literal["auto", "showcase_only", "marquee_only", "both"]
 BatchDeliveryMode = Literal["direct_folder", "zip_stream"]
 
 BatchPresetId = Literal[
@@ -294,6 +296,9 @@ class BatchScrapeConfig:
     safe_ascii_folders: bool = False
     wrap_orientation_root: bool = False
     include_marquee_png_companion: bool = True
+    gamelist_content_mode: GamelistContentMode = "auto"
+    marquee_options: MarqueePackOptions = field(default_factory=MarqueePackOptions)
+    manufacturers: Tuple[str, ...] = ()
     override_existing: bool = False
     chapters: ChapterSelectionSpec = field(default_factory=ChapterSelectionSpec)
     encoding: GifEncodingSpec = field(default_factory=GifEncodingSpec)
@@ -301,6 +306,22 @@ class BatchScrapeConfig:
     existing_signatures: Tuple[Tuple[str, str], ...] = ()
     spool_max_items: int = 0
     spool_max_bytes: int = 0
+
+    def effective_gamelist_content_mode(self) -> Literal["showcase_only", "marquee_only", "both"]:
+        raw = str(self.gamelist_content_mode or "auto").strip().lower()
+        if raw in ("showcase_only", "marquee_only", "both"):
+            return raw  # type: ignore[return-value]
+        return "both" if self.include_marquee_png_companion else "showcase_only"
+
+    def includes_showcase_media(self) -> bool:
+        if self.mode != "recalbox_gamelist":
+            return True
+        return self.effective_gamelist_content_mode() in ("showcase_only", "both")
+
+    def includes_marquee_assets(self) -> bool:
+        if self.mode != "recalbox_gamelist":
+            return False
+        return self.effective_gamelist_content_mode() in ("marquee_only", "both")
 
     def effective_output_format(self) -> Literal["gif", "dmdz"]:
         if self.mode == "recalbox_gamelist" and self.encoding.normalized().output_format == "dmdz":
@@ -311,6 +332,7 @@ class BatchScrapeConfig:
         enc = self.encoding.normalized()
         return {
             "mode": self.mode,
+            "gamelist_content_mode": self.effective_gamelist_content_mode(),
             "delivery_mode": self.delivery_mode,
             "domain": self.domain,
             "lang": self.lang,
@@ -329,12 +351,15 @@ class BatchScrapeConfig:
             "render_signature": self.target_render_signature(),
             "wrap_orientation_root": self.wrap_orientation_root,
             "include_marquee_png_companion": self.include_marquee_png_companion,
+            "marquee_options": self.marquee_options.to_dict(),
+            "manufacturers": list(self.manufacturers),
             "preset": self.chapters.preset,
         }
 
     def to_persisted_dict(self) -> Dict[str, object]:
         return {
             "mode": self.mode,
+            "gamelist_content_mode": self.gamelist_content_mode,
             "delivery_mode": self.delivery_mode,
             "domain": self.domain,
             "lang": self.lang,
@@ -350,6 +375,8 @@ class BatchScrapeConfig:
             "safe_ascii_folders": self.safe_ascii_folders,
             "wrap_orientation_root": self.wrap_orientation_root,
             "include_marquee_png_companion": self.include_marquee_png_companion,
+            "marquee_options": self.marquee_options.to_dict(),
+            "manufacturers": list(self.manufacturers),
             "override_existing": self.override_existing,
             "chapters": asdict(self.chapters),
             "encoding": asdict(self.encoding),
@@ -372,6 +399,9 @@ class BatchScrapeConfig:
             **{k: v for k, v in enc_raw.items() if k in enc_fields}
         ).normalized()
         mode_val = str(data.get("mode") or "random_filter")
+        gl_content_val = str(data.get("gamelist_content_mode") or "auto").strip().lower()
+        if gl_content_val not in ("auto", "showcase_only", "marquee_only", "both"):
+            gl_content_val = "auto"
         deliv_val = str(data.get("delivery_mode") or "direct_folder")
         dom_val = str(data.get("domain") or "games")
         tpl_val = str(data.get("folder_template") or "system_genre")
@@ -386,6 +416,7 @@ class BatchScrapeConfig:
             )
         return cls(
             mode=mode_val if mode_val in ("random_filter", "recalbox_gamelist") else "random_filter",  # type: ignore[arg-type]
+            gamelist_content_mode=gl_content_val,  # type: ignore[arg-type]
             delivery_mode=deliv_val if deliv_val in ("direct_folder", "zip_stream") else "direct_folder",  # type: ignore[arg-type]
             domain=dom_val if dom_val in ("games", "movies", "series", "anime") else "games",  # type: ignore[arg-type]
             lang=str(data.get("lang") or "fr"),
@@ -401,6 +432,8 @@ class BatchScrapeConfig:
             safe_ascii_folders=bool(data.get("safe_ascii_folders", False)),
             wrap_orientation_root=bool(data.get("wrap_orientation_root", False)),
             include_marquee_png_companion=bool(data.get("include_marquee_png_companion", True)),
+            marquee_options=MarqueePackOptions.from_dict(data.get("marquee_options")),
+            manufacturers=tuple(str(x) for x in (data.get("manufacturers") or ())),
             override_existing=bool(data.get("override_existing", False)),
             chapters=chapters,
             encoding=encoding,
@@ -588,11 +621,21 @@ class FolderNamingPolicy:
         dirs: Set[str] = set()
         if config.mode == "recalbox_gamelist":
             systems_src = list(gamelist_systems or config.systems)
+            inc_showcase = config.includes_showcase_media()
+            inc_marquees = config.includes_marquee_assets()
+            mq_opts = config.marquee_options.normalized()
             for sys_id in systems_src:
                 sc_dir, _, px_dir = cls.resolve_offline_showcase_paths(sys_id, "probe", is_tate=is_tate)
-                dirs.add(sc_dir)
-                if config.include_marquee_png_companion:
-                    dirs.add(px_dir)
+                if inc_showcase:
+                    dirs.add(sc_dir)
+                if inc_marquees and mq_opts.include_games:
+                    if mq_opts.preserve_recalbox_folders:
+                        raw_folder = sanitize_recalbox_folder(sys_id)
+                        dirs.add(f"pixelcade/{raw_folder}" if raw_folder else px_dir)
+                    else:
+                        dirs.add(px_dir)
+            if inc_marquees and (mq_opts.include_systems or mq_opts.include_publishers):
+                dirs.add("pixelcade/console")
             return sorted(dirs)
 
         if config.wrap_orientation_root:

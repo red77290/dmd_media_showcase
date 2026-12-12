@@ -4,6 +4,7 @@
  */
 
 import { apiFetch, clampIntInput, esc } from './api.js';
+import { renderDetectedPublishersPill } from './batch_marquee_pack.js';
 import { getCurrentUiLang, t } from './i18n/index.js';
 
 const CONSOLE_PREFS_KEY = 'dmd_showcase_console_scan_v1';
@@ -12,6 +13,7 @@ export const gamelistUiState = {
   files: [],
   preview: null,
   selectedSystems: new Set(),
+  manufacturers: [],
   modalOpen: false,
   modalDraftSelected: new Set(),
   sourceLabel: '',
@@ -84,16 +86,17 @@ export function populateGamelistSysSelect(systemsList) {
 export function getGamelistJobPayloadSlice() {
   const selected = Array.from(gamelistUiState.selectedSystems);
   if (!gamelistUiState.files.length) {
-    return { files: [], selectedSystems: [] };
+    return { files: [], selectedSystems: [], manufacturers: gamelistUiState.manufacturers || [] };
   }
   if (!selected.length) {
-    return { files: [], selectedSystems: [] };
+    return { files: [], selectedSystems: [], manufacturers: gamelistUiState.manufacturers || [] };
   }
   const selSet = new Set(selected);
   const filteredFiles = gamelistUiState.files.filter(f => !f.system || selSet.has(f.system));
   return {
     files: filteredFiles.length ? filteredFiles : gamelistUiState.files,
-    selectedSystems: selected
+    selectedSystems: selected,
+    manufacturers: gamelistUiState.manufacturers || []
   };
 }
 
@@ -231,6 +234,8 @@ export async function fetchConsoleGamelists() {
     gamelistUiState.detectedOs = String(d.detected_os || '').toUpperCase();
     gamelistUiState.sourceLabel = `${gamelistUiState.detectedOs || 'CONSOLE'} • ${d.host || host}`;
     gamelistUiState.selectedSystems = new Set((d.systems || []).filter(Boolean));
+    gamelistUiState.manufacturers = Array.isArray(d.manufacturers) ? d.manufacturers : [];
+    renderDetectedPublishersPill(gamelistUiState.manufacturers);
 
     renderGamelistSummaryBar();
     setStatusMsg(

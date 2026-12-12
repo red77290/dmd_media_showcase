@@ -163,22 +163,20 @@ def _append_image_chapter_rgb24(
 def _save_non_interlaced_marquee_png(
     raw_bytes: Optional[bytes],
     out_png_path: Path,
-    max_dim: int = 256,
+    width: int = 128,
+    height: int = 32,
 ) -> bool:
-    """Save a strictly non-interlaced (`interlace == 0`) RGB PNG `<= 512x512` for ESP32/RPi marquee sync."""
+    """Save a pixel-perfect non-interlaced (`interlace == 0`) LED PNG at exact target panel resolution."""
     if not raw_bytes:
         return False
     try:
-        with Image.open(io.BytesIO(raw_bytes)) as src:
-            rgb = _composite_pil_to_opaque_rgb(src)
-            w, h = rgb.size
-            if w <= 0 or h <= 0:
-                return False
-            if w > max_dim or h > max_dim:
-                rgb.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
-            out_png_path.parent.mkdir(parents=True, exist_ok=True)
-            # Pillow's PNG writer defaults to non-interlaced (`interlace=0`) unless `interlace=1` is passed
-            rgb.save(out_png_path, format="PNG", optimize=True)
+        from app.infrastructure.rendering.pixel_perfect_marquee import render_static_marquee_png_bytes
+
+        png_bytes = render_static_marquee_png_bytes(raw_bytes, width=width, height=height)
+        if not png_bytes or len(png_bytes) <= 100:
+            return False
+        out_png_path.parent.mkdir(parents=True, exist_ok=True)
+        out_png_path.write_bytes(png_bytes)
         return out_png_path.exists() and out_png_path.stat().st_size > 100
     except Exception:
         out_png_path.unlink(missing_ok=True)
@@ -365,7 +363,7 @@ def compose_candidate_gif_worker_task(
 
     if export_marquee_png:
         mq_src = download_fn(cand.marquee_url or cand.resolved_jacket_url(), timeout=6.0)
-        has_marquee_companion = _save_non_interlaced_marquee_png(mq_src, marquee_png_path)
+        has_marquee_companion = _save_non_interlaced_marquee_png(mq_src, marquee_png_path, width=width, height=height)
 
     is_video_only = (
         chapters.include_video
