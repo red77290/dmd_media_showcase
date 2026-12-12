@@ -9,13 +9,10 @@ from __future__ import annotations
 import asyncio
 import base64
 import io
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
 
-from fastapi.testclient import TestClient
-from PIL import Image
 import pytest
-
 from app.application.marquee_pack_service import (
     MarqueePackService,
     build_marquee_work_items,
@@ -41,9 +38,11 @@ from app.infrastructure.rendering.pixel_perfect_marquee import (
     is_valid_marquee_binary,
     pil_marquee_renderer,
 )
+from fastapi.testclient import TestClient
+from PIL import Image
 
 
-def _make_png_bytes(width: int, height: int, color: Tuple[int, int, int, int] = (255, 180, 0, 255)) -> bytes:
+def _make_png_bytes(width: int, height: int, color: tuple[int, int, int, int] = (255, 180, 0, 255)) -> bytes:
     img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     # Draw crisp non-empty rectangle inside canvas so auto-trim keeps exact aspect
     for x in range(max(1, width // 10), max(2, width - width // 10)):
@@ -67,6 +66,13 @@ def test_pixel_perfect_marquee_renderer_multi_resolution_and_scrolling():
     assert res_256.ext == "png"
     assert (res_256.width, res_256.height) == (256, 64)
     assert res_256.valid_catalog and is_valid_marquee_binary(res_256.data, "png")
+
+    # 1b. Compact 1.4:1 logo (e.g. Irem M72/M92, Seibu) stays a crisp static PNG (no excessive scrolling)
+    compact_png = _make_png_bytes(140, 100, (255, 110, 0, 255))
+    res_compact = pil_marquee_renderer.render_marquee(compact_png, MarqueeRenderOptions(width=128, height=32))
+    assert res_compact.ext == "png"
+    assert res_compact.mode_used == "static_png"
+    assert res_compact.valid_catalog
 
     # 2. Tall poster on 256x64 YOKO -> auto vertical scrolling GIF
     tall_png = _make_png_bytes(200, 300, (40, 220, 255, 255))
@@ -184,7 +190,7 @@ class _FakeBrandSource(IBrandLogoSourcePort):
     def __init__(self, fail_once_slugs: Sequence[str], missing_slugs: Sequence[str]) -> None:
         self._fail_once = set(fail_once_slugs)
         self._missing = set(missing_slugs)
-        self._calls: Dict[str, int] = {}
+        self._calls: dict[str, int] = {}
         self._img = _make_png_bytes(400, 100, (255, 120, 0, 255))
 
     async def search_brand_logos(
@@ -193,7 +199,7 @@ class _FakeBrandSource(IBrandLogoSourcePort):
         kind: MarqueeTargetKind,
         search_query: str = "",
         limit: int = 8,
-    ) -> Tuple[List[MarqueeArtworkCandidate], Optional[str]]:
+    ) -> tuple[list[MarqueeArtworkCandidate], str | None]:
         self._calls[slug] = self._calls.get(slug, 0) + 1
         if slug in self._fail_once and self._calls[slug] == 1:
             return [], "Wikimedia HTTP 429 (temporary error)"
@@ -208,12 +214,12 @@ class _FakeBrandSource(IBrandLogoSourcePort):
             )
         ], None
 
-    async def download_image_bytes(self, url: str) -> Tuple[Optional[bytes], str, bool]:
+    async def download_image_bytes(self, url: str) -> tuple[bytes | None, str, bool]:
         return self._img, "", False
 
 
 class _FakeCatalog(IPixelcadeCatalogPort):
-    async def has_existing_marquee(self, kind: MarqueeTargetKind, raw_system: str, stems: Sequence[str] = ()) -> Optional[bool]:
+    async def has_existing_marquee(self, kind: MarqueeTargetKind, raw_system: str, stems: Sequence[str] = ()) -> bool | None:
         return False
 
 
