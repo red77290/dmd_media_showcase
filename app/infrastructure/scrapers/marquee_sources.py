@@ -60,8 +60,89 @@ def _rasterize_svg_bytes(svg_bytes: bytes, target_width: int = 512) -> Optional[
     return None
 
 
+RECALBOX_THEMES_API = "https://gitlab.com/api/v4/projects/recalbox%2Frecalbox-themes/repository/tree"
+RECALBOX_THEMES_RAW_BASE = (
+    "https://gitlab.com/recalbox/recalbox-themes/-/raw/master/themes/recalbox-next/data/arts/systems_logos"
+)
+
+
 class WikimediaBrandLogoAdapter(IBrandLogoSourcePort):
-    """Searches official vector/PNG logos via Wikimedia Commons (server-rendered 512px PNG thumbnails)."""
+    """
+    Discovers official system & Recalbox arcade publisher logos:
+    1. Official Recalbox `recalbox-next` transparent PNG logos (`systems_logos/*.png` & `auto-arcade-*.png`)
+    2. Wikimedia Commons official vector/PNG logos (server-rendered 512px PNG thumbnails).
+    """
+
+    _RECALBOX_TTL_S = 1800.0
+
+    def __init__(self) -> None:
+        self._recalbox_index: Dict[str, str] = {}
+        self._recalbox_fetched_at: float = 0.0
+
+    async def _get_recalbox_logo_index(self) -> Dict[str, str]:
+        now = time.monotonic()
+        if self._recalbox_index and (now - self._recalbox_fetched_at) < self._RECALBOX_TTL_S:
+            return self._recalbox_index
+
+        found: Dict[str, str] = {}
+        try:
+            async with create_async_http_client(timeout=10.0) as client:
+                for page in (1, 2, 3):
+                    resp = await client.get(
+                        RECALBOX_THEMES_API,
+                        params={
+                            "path": "themes/recalbox-next/data/arts/systems_logos",
+                            "per_page": "100",
+                            "page": str(page),
+                        },
+                        headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+                    )
+                    if resp.status_code != 200:
+                        break
+                    rows = resp.json()
+                    if not isinstance(rows, list) or not rows:
+                        break
+                    for row in rows:
+                        name = str((row or {}).get("name") or "")
+                        if name.lower().endswith(".png"):
+                            found[name[:-4].lower()] = name
+                    if len(rows) < 100:
+                        break
+        except Exception as exc:
+            logger.debug("Recalbox themes logo index fetch skipped: %s", exc)
+            return self._recalbox_index
+
+        if found:
+            self._recalbox_index = found
+            self._recalbox_fetched_at = now
+        return self._recalbox_index
+
+    def _match_recalbox_theme_logo(
+        self,
+        index: Dict[str, str],
+        slug: str,
+        kind: MarqueeTargetKind,
+    ) -> Optional[MarqueeArtworkCandidate]:
+        raw = re.sub(r"[^a-z0-9_-]+", "", (slug or "").strip().lower())
+        if not raw:
+            return None
+        compact = raw.replace("_", "").replace("-", "")
+        dashed = raw.replace("_", "-")
+        keys: List[str] = []
+        if kind == "publisher":
+            keys.extend([f"auto-arcade-{raw}", f"auto-arcade-{dashed}", f"auto-arcade-{compact}", raw, dashed, compact])
+        else:
+            keys.extend([raw, dashed, compact, f"auto-arcade-{raw}", f"auto-arcade-{dashed}"])
+        for k in keys:
+            fname = index.get(k)
+            if fname:
+                return MarqueeArtworkCandidate(
+                    url=f"{RECALBOX_THEMES_RAW_BASE}/{fname}",
+                    asset_type="logo_png",
+                    title=f"Recalbox Official ({fname})",
+                    source="recalbox-themes",
+                )
+        return None
 
     async def search_brand_logos(
         self,
@@ -70,10 +151,17 @@ class WikimediaBrandLogoAdapter(IBrandLogoSourcePort):
         search_query: str = "",
         limit: int = 8,
     ) -> Tuple[List[MarqueeArtworkCandidate], Optional[str]]:
+        recalbox_cands: List[MarqueeArtworkCandidate] = []
+        if slug:
+            idx = await self._get_recalbox_logo_index()
+            matched = self._match_recalbox_theme_logo(idx, slug, kind)
+            if matched is not None:
+                recalbox_cands.append(matched)
+
         _label, default_q = resolve_brand_label_and_query(slug, kind)
         q = (search_query or default_q or slug).strip()
         if not q:
-            return [], None
+            return recalbox_cands[:limit], None
 
         params = {
             "action": "query",
@@ -94,15 +182,19 @@ class WikimediaBrandLogoAdapter(IBrandLogoSourcePort):
                     headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
                 )
             if resp.status_code in (429, 500, 502, 503, 504):
+                if recalbox_cands:
+                    return recalbox_cands[:limit], None
                 return [], f"Wikimedia HTTP {resp.status_code} (temporary error)"
             if resp.status_code != 200:
-                return [], None
+                return recalbox_cands[:limit], None
             data = resp.json()
         except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError) as exc:
+            if recalbox_cands:
+                return recalbox_cands[:limit], None
             return [], f"Wikimedia network timeout: {exc}"
         except Exception as exc:
             logger.debug("Wikimedia search error for %s: %s", slug, exc)
-            return [], None
+            return recalbox_cands[:limit], None
 
         pages = (data.get("query") or {}).get("pages") or {}
         slug_tok = re.sub(r"[^a-z0-9]", "", (slug or "").lower())
@@ -152,7 +244,8 @@ class WikimediaBrandLogoAdapter(IBrandLogoSourcePort):
             )
 
         scored.sort(key=lambda pair: pair[0], reverse=True)
-        return [cand for _, cand in scored[:limit]], None
+        merged = list(recalbox_cands) + [cand for _, cand in scored]
+        return merged[:limit], None
 
     async def download_image_bytes(self, url: str) -> Tuple[Optional[bytes], str, bool]:
         clean_url = (url or "").strip()

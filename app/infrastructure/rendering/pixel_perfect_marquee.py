@@ -101,8 +101,48 @@ def _flood_remove_light_background(rgb: Image.Image, threshold: int) -> Image.Im
     return work
 
 
+def _rescue_dark_ink_on_transparent(rgba: Image.Image, alpha_threshold: int) -> Image.Image:
+    """
+    Invert predominantly black/dark-neutral foreground ink on transparent backgrounds
+    (such as official Wikipedia/Recalbox SVGs designed for white pages) into crisp bright LED white,
+    while preserving any colored accents (e.g. Acclaim's rainbow swoosh or red/gold emblems).
+    """
+    data = list(rgba.getdata())
+    opaque = 0
+    dark_neutral = 0
+    bright = 0
+    for r, g, b, a in data:
+        if a < alpha_threshold:
+            continue
+        opaque += 1
+        lum = (r * 77 + g * 150 + b * 29) >> 8
+        spread = max(r, g, b) - min(r, g, b)
+        if lum < 68 and spread <= 40:
+            dark_neutral += 1
+        elif lum >= 120 or spread > 60:
+            bright += 1
+
+    if opaque == 0 or (dark_neutral / opaque) < 0.35 or (bright / opaque) > 0.55:
+        return rgba
+
+    out_px = []
+    for r, g, b, a in data:
+        if a >= alpha_threshold:
+            lum = (r * 77 + g * 150 + b * 29) >> 8
+            spread = max(r, g, b) - min(r, g, b)
+            if lum < 78 and spread <= 45:
+                v = max(232, 255 - lum)
+                out_px.append((v, v, v, a))
+                continue
+        out_px.append((r, g, b, a))
+
+    rescued = Image.new("RGBA", rgba.size)
+    rescued.putdata(out_px)
+    return rescued
+
+
 def _clean_and_trim_source(src_img: Image.Image, opts: MarqueeRenderOptions) -> Image.Image:
-    """Flatten transparency onto pure `#000000`, remove uniform light bg on opaque logos, and auto-trim."""
+    """Flatten transparency onto pure `#000000`, rescue black-on-transparent logos, and auto-trim."""
     if getattr(src_img, "is_animated", False):
         src_img.seek(0)
 
@@ -113,6 +153,7 @@ def _clean_and_trim_source(src_img: Image.Image, opts: MarqueeRenderOptions) -> 
         if w > max_src or h > max_src:
             rgba.thumbnail((max_src, max_src), Image.Resampling.LANCZOS)
             w, h = rgba.size
+        rgba = _rescue_dark_ink_on_transparent(rgba, opts.alpha_threshold)
         r_ch, g_ch, b_ch, a_ch = rgba.split()
         thr = opts.alpha_threshold
         hi_band = min(255, thr + 48)
