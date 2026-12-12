@@ -35,7 +35,7 @@ COPY docs/asyncapi.yaml ./docs/asyncapi.yaml
 COPY scripts/compile_prod_vault.py ./scripts/compile_prod_vault.py
 
 # Resolved commit SHA of dmd_gif_converter@latest (injected by CI to invalidate layer cache on new releases)
-ARG DMD_GIF_CONVERTER_REV=5644042bb7014ebd95fcbabcc0c7f0df3daebef4
+ARG DMD_GIF_CONVERTER_REV=18b3fafa2c89da9e3f4499c5fb4fe7696d8a1133
 
 RUN --mount=type=secret,id=VAULT_MASTER_SECRET,required=false \
     --mount=type=secret,id=TMDB_API_KEY,required=false \
