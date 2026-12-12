@@ -110,10 +110,12 @@ async function scanExistingGifsRecursive(dirHandle, prefix = '', maxDepth = 3, o
     const rel = prefix ? `${prefix}/${name}` : name;
     if (entry.kind === 'file') {
       const lower = name.toLowerCase();
-      if (lower.endsWith('.gif') || lower.endsWith('.dmdz')) {
+      if (lower.endsWith('.gif') || lower.endsWith('.dmdz') || lower.endsWith('.png')) {
         out.push(rel);
-        const sig = await readEmbeddedMediaSig(entry, lower);
-        if (sig) outSigs[rel] = sig;
+        if (!lower.endsWith('.png')) {
+          const sig = await readEmbeddedMediaSig(entry, lower);
+          if (sig) outSigs[rel] = sig;
+        }
       }
     } else if (entry.kind === 'directory' && maxDepth > 0) {
       await scanExistingGifsRecursive(entry, rel, maxDepth - 1, out, outSigs);

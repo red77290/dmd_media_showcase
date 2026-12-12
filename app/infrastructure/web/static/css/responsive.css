@@ -134,6 +134,9 @@
     grid-template-columns: 1fr;
     padding: 12px;
   }
+  .gl-content-mode-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 520px) {

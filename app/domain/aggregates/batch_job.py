@@ -11,11 +11,60 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 import time
-from typing import Deque, Dict, Generic, List, Literal, Optional, Sequence, TypeVar
+from typing import Deque, Dict, Generic, List, Literal, Optional, Sequence, Set, TypeVar
 
 TJobMeta = TypeVar("TJobMeta")
 
 BatchJobStatus = Literal["queued", "running", "paused", "completed", "cancelled", "failed"]
+BatchIssueCategory = Literal["transient_error", "not_found", "abandoned"]
+
+
+@dataclass(frozen=True)
+class BatchJobIssue:
+    """Structured diagnostic record for a failed or missing batch item (transient vs not_found vs abandoned)."""
+
+    item_key: str
+    kind: str  # "game" | "system" | "publisher" | "media"
+    system: str
+    label: str
+    target_relpath: str
+    category: BatchIssueCategory
+    reason: str = ""
+    attempts: int = 1
+    last_attempt_ts: float = field(default_factory=time.time)
+    rom_stem: str = ""
+
+    def to_dict(self) -> Dict[str, object]:
+        return {
+            "item_key": self.item_key,
+            "kind": self.kind,
+            "system": self.system,
+            "label": self.label,
+            "target_relpath": self.target_relpath,
+            "category": self.category,
+            "reason": self.reason,
+            "attempts": self.attempts,
+            "last_attempt_ts": round(float(self.last_attempt_ts), 2),
+            "rom_stem": self.rom_stem,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, object]) -> "BatchJobIssue":
+        cat = str(data.get("category") or "not_found").strip().lower()
+        if cat not in ("transient_error", "not_found", "abandoned"):
+            cat = "not_found"
+        return cls(
+            item_key=str(data.get("item_key") or ""),
+            kind=str(data.get("kind") or "game"),
+            system=str(data.get("system") or ""),
+            label=str(data.get("label") or ""),
+            target_relpath=str(data.get("target_relpath") or ""),
+            category=cat,  # type: ignore[arg-type]
+            reason=str(data.get("reason") or ""),
+            attempts=max(1, int(data.get("attempts") or 1)),  # type: ignore[arg-type]
+            last_attempt_ts=float(data.get("last_attempt_ts") or time.time()),  # type: ignore[arg-type]
+            rom_stem=str(data.get("rom_stem") or ""),
+        )
 
 
 @dataclass(frozen=True)
@@ -107,11 +156,14 @@ class BatchScrapeJob(Generic[TJobMeta]):
     bytes_acked: int = 0
     last_error: str = ""
     completed_relpaths: List[str] = field(default_factory=list)
+    abandoned_keys: Set[str] = field(default_factory=set)
+    pending_retry_keys: List[str] = field(default_factory=list)
 
     _next_seq: int = 1
     _unacked: Dict[int, BatchArtifactDescriptor] = field(default_factory=dict)
     _unacked_bytes: int = 0
     _recent_completed: Deque[Dict[str, object]] = field(default_factory=lambda: deque(maxlen=16))
+    _issues: Dict[str, BatchJobIssue] = field(default_factory=dict)
 
     def start(self, now: Optional[float] = None) -> None:
         ts = time.monotonic() if now is None else now
@@ -128,14 +180,24 @@ class BatchScrapeJob(Generic[TJobMeta]):
         return True
 
     def resume(self, now: Optional[float] = None) -> bool:
-        if self.status != "paused":
-            return False
-        ts = time.monotonic() if now is None else now
-        if self._paused_since is not None:
-            self.paused_accum_s += max(0.0, ts - self._paused_since)
+        if self.status == "paused":
+            ts = time.monotonic() if now is None else now
+            if self._paused_since is not None:
+                self.paused_accum_s += max(0.0, ts - self._paused_since)
+                self._paused_since = None
+            self.status = "running"
+            return True
+        if self.status in ("cancelled", "failed") and (
+            self.processed_count < self.total_target or bool(self.pending_retry_keys)
+        ):
+            ts = time.monotonic() if now is None else now
+            if self.finished_at is not None:
+                self.paused_accum_s += max(0.0, ts - self.finished_at)
+                self.finished_at = None
             self._paused_since = None
-        self.status = "running"
-        return True
+            self.status = "running"
+            return True
+        return False
 
     def cancel(self, now: Optional[float] = None) -> None:
         if self.status in ("completed", "cancelled", "failed"):
@@ -259,6 +321,174 @@ class BatchScrapeJob(Generic[TJobMeta]):
         if reason:
             self.last_error = str(reason)[:240]
 
+    def record_issue(
+        self,
+        item_key: str,
+        kind: str,
+        system: str,
+        label: str,
+        target_relpath: str,
+        category: BatchIssueCategory,
+        reason: str = "",
+        rom_stem: str = "",
+    ) -> BatchJobIssue:
+        """Record a categorized failure (`transient_error` vs `not_found`) without double-counting retries."""
+        key = (item_key or target_relpath or f"{kind}:{system}:{label}").strip().lower()
+        prev = self._issues.get(key)
+        attempts = (prev.attempts + 1) if prev is not None else 1
+        issue = BatchJobIssue(
+            item_key=key,
+            kind=kind,
+            system=system,
+            label=label,
+            target_relpath=target_relpath,
+            category="abandoned" if key in self.abandoned_keys else category,
+            reason=str(reason or "")[:240],
+            attempts=attempts,
+            last_attempt_ts=time.time(),
+            rom_stem=rom_stem,
+        )
+        self._issues[key] = issue
+        if prev is None:
+            self.failed_count += 1
+        if reason:
+            self.last_error = str(reason)[:240]
+        return issue
+
+    def resolve_issue(self, item_key: str) -> None:
+        """Clear a previously recorded issue once a retry succeeds."""
+        key = (item_key or "").strip().lower()
+        if not key:
+            return
+        removed = self._issues.pop(key, None)
+        if removed is not None and self.failed_count > 0:
+            self.failed_count -= 1
+        self.abandoned_keys.discard(key)
+        if key in self.pending_retry_keys:
+            self.pending_retry_keys = [k for k in self.pending_retry_keys if k != key]
+
+    def abandon_issues(
+        self,
+        item_keys: Optional[Sequence[str]] = None,
+        only_not_found: bool = False,
+    ) -> int:
+        """Permanently mark selected (or all `not_found`) issues as abandoned so they are excluded from retries."""
+        targets = (
+            {str(k).strip().lower() for k in item_keys if k}
+            if item_keys is not None
+            else set(self._issues.keys())
+        )
+        changed = 0
+        for key in list(targets):
+            cur = self._issues.get(key)
+            if cur is None or cur.category == "abandoned":
+                continue
+            if only_not_found and cur.category != "not_found":
+                continue
+            self._issues[key] = BatchJobIssue(
+                item_key=cur.item_key,
+                kind=cur.kind,
+                system=cur.system,
+                label=cur.label,
+                target_relpath=cur.target_relpath,
+                category="abandoned",
+                reason=cur.reason,
+                attempts=cur.attempts,
+                last_attempt_ts=cur.last_attempt_ts,
+                rom_stem=cur.rom_stem,
+            )
+            self.abandoned_keys.add(key)
+            changed += 1
+        if changed:
+            self.pending_retry_keys = [k for k in self.pending_retry_keys if k not in self.abandoned_keys]
+        return changed
+
+    def requeue_issues(
+        self,
+        item_keys: Optional[Sequence[str]] = None,
+        only_transient: bool = False,
+        include_abandoned: bool = False,
+        now: Optional[float] = None,
+    ) -> List[BatchJobIssue]:
+        """Queue matching failed issues for retry and reactivate the job if it was stopped/completed."""
+        targets = (
+            {str(k).strip().lower() for k in item_keys if k}
+            if item_keys is not None
+            else set(self._issues.keys())
+        )
+        queued: List[BatchJobIssue] = []
+        existing_pending = set(self.pending_retry_keys)
+        for key in sorted(targets):
+            issue = self._issues.get(key)
+            if issue is None:
+                continue
+            if issue.category == "abandoned" and not include_abandoned:
+                continue
+            if only_transient and issue.category != "transient_error":
+                continue
+            self.abandoned_keys.discard(key)
+            if key not in existing_pending:
+                self.pending_retry_keys.append(key)
+                existing_pending.add(key)
+            queued.append(issue)
+
+        if queued and self.status in ("completed", "cancelled", "failed", "paused"):
+            ts = time.monotonic() if now is None else now
+            if self.finished_at is not None:
+                self.paused_accum_s += max(0.0, ts - self.finished_at)
+                self.finished_at = None
+            if self._paused_since is not None:
+                self.paused_accum_s += max(0.0, ts - self._paused_since)
+                self._paused_since = None
+            self.status = "running"
+        return queued
+
+    def pop_pending_retry_keys(self) -> List[str]:
+        keys = list(self.pending_retry_keys)
+        self.pending_retry_keys.clear()
+        return keys
+
+    def issues_summary(self) -> Dict[str, int]:
+        transient = 0
+        not_found = 0
+        abandoned = 0
+        for iss in self._issues.values():
+            if iss.category == "transient_error":
+                transient += 1
+            elif iss.category == "abandoned":
+                abandoned += 1
+            else:
+                not_found += 1
+        return {
+            "total": len(self._issues),
+            "transient_error": transient,
+            "not_found": not_found,
+            "abandoned": abandoned,
+            "pending_retry": len(self.pending_retry_keys),
+        }
+
+    def issues_report(
+        self,
+        category: Optional[str] = None,
+        limit: int = 500,
+    ) -> List[Dict[str, object]]:
+        cat_filter = (category or "").strip().lower()
+        order_rank = {"transient_error": 0, "not_found": 1, "abandoned": 2}
+        items = [
+            iss
+            for iss in self._issues.values()
+            if not cat_filter or cat_filter == "all" or iss.category == cat_filter
+        ]
+        items.sort(key=lambda x: (order_rank.get(x.category, 9), x.system, x.label.lower()))
+        return [iss.to_dict() for iss in items[: max(1, min(5000, int(limit or 500)))]]
+
+    def can_resume(self) -> bool:
+        if self.status == "paused":
+            return True
+        if self.status in ("cancelled", "failed"):
+            return self.processed_count < self.total_target or bool(self.pending_retry_keys)
+        return False
+
     def active_elapsed_seconds(self, now: Optional[float] = None) -> float:
         if self.started_at is None:
             return 0.0
@@ -288,6 +518,7 @@ class BatchScrapeJob(Generic[TJobMeta]):
         return {
             "job_id": self.job_id,
             "status": self.status,
+            "can_resume": self.can_resume(),
             "created_wall_ts": round(float(self.created_wall_ts), 2),
             "total_target": self.total_target,
             "processed_count": done,
@@ -311,6 +542,7 @@ class BatchScrapeJob(Generic[TJobMeta]):
             "last_error": self.last_error,
             "planned_directories": list(self.planned_directories),
             "recent_items": list(self._recent_completed),
+            "issues_summary": self.issues_summary(),
             "config_summary": config_summary,
         }
 
@@ -334,6 +566,9 @@ class BatchScrapeJob(Generic[TJobMeta]):
             "last_error": self.last_error,
             "next_seq": self._next_seq,
             "completed_relpaths": list(self.completed_relpaths),
+            "abandoned_keys": sorted(self.abandoned_keys),
+            "pending_retry_keys": list(self.pending_retry_keys),
+            "issues": [iss.to_dict() for iss in self._issues.values()],
             "unacked": [d.to_dict() for d in self.unacked_after(0)],
             "recent_items": list(self._recent_completed),
             "meta": meta_dict,
@@ -378,6 +613,13 @@ class BatchScrapeJob(Generic[TJobMeta]):
             if isinstance(r_it, dict):
                 recent_dq.append(dict(r_it))
 
+        issues_map: Dict[str, BatchJobIssue] = {}
+        for raw_iss in (data.get("issues") or []):  # type: ignore[attr-defined]
+            if isinstance(raw_iss, dict):
+                iss = BatchJobIssue.from_dict(raw_iss)
+                if iss.item_key:
+                    issues_map[iss.item_key] = iss
+
         job = cls(
             job_id=str(data.get("job_id") or ""),
             meta=meta,
@@ -403,9 +645,12 @@ class BatchScrapeJob(Generic[TJobMeta]):
             bytes_acked=max(0, int(data.get("bytes_acked") or 0)),  # type: ignore[arg-type]
             last_error=str(data.get("last_error") or ""),
             completed_relpaths=[str(p) for p in (data.get("completed_relpaths") or [])],  # type: ignore[attr-defined]
+            abandoned_keys={str(k).strip().lower() for k in (data.get("abandoned_keys") or []) if k},  # type: ignore[attr-defined]
+            pending_retry_keys=[str(k).strip().lower() for k in (data.get("pending_retry_keys") or []) if k],  # type: ignore[attr-defined]
             _next_seq=max(1, int(data.get("next_seq") or 1)),  # type: ignore[arg-type]
             _unacked=unacked_map,
             _unacked_bytes=unacked_bytes_sum,
             _recent_completed=recent_dq,
+            _issues=issues_map,
         )
         return job

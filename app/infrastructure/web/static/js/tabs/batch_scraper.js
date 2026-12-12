@@ -22,6 +22,11 @@ import {
   releaseBatchBackgroundKeepAlive
 } from '../batch_keepalive.js';
 import {
+  getGamelistContentMode,
+  registerMarqueeJobUpdateCallback,
+  syncBatchGamelistVisibility
+} from '../batch_marquee_pack.js';
+import {
   buildBatchJobRequestPayload,
   buildZipDownloadHref,
   fetchRecoverableBatchJobFromServer,
@@ -63,6 +68,7 @@ const batchRuntime = {
   existingSignatures: {},
   gamelistFiles: [],
   selectedGamelistSystems: [],
+  gamelistManufacturers: [],
   worker: null,
   isWorkerStreaming: false,
   statusObserver: null,
@@ -187,6 +193,15 @@ export async function initBatchScraperIfNeeded() {
     syncBatchGeometryUi();
     restoreSavedConsolePrefs();
     applyBatchPresetControls(batchRuntime.preset);
+    syncBatchGamelistVisibility(batchRuntime.mode);
+    registerMarqueeJobUpdateCallback((snap, shouldStream) => {
+      renderCurrentProgress(snap);
+      if (shouldStream && snap.status === 'running') {
+        acquireBatchBackgroundKeepAlive();
+        if (batchRuntime.dirHandle && !batchRuntime.isWorkerStreaming) startDirectWorkerStream(snap, batchRuntime.dirHandle);
+        else if (!batchRuntime.isWorkerStreaming) ensureStatusObserverForJob(snap.job_id);
+      }
+    });
     requestBatchCardPreviewNow(batchRuntime.cardLayout);
     await loadBatchFilterOptions();
   } else {
@@ -357,6 +372,7 @@ export function setBatchMode(mode) {
   if (glCard) glCard.classList.toggle('active', batchRuntime.mode === 'recalbox_gamelist');
   if (randPane) randPane.style.display = batchRuntime.mode === 'random_filter' ? '' : 'none';
   if (glPane) glPane.style.display = batchRuntime.mode === 'recalbox_gamelist' ? '' : 'none';
+  syncBatchGamelistVisibility(batchRuntime.mode);
 }
 
 export async function loadBatchFilterOptions() {
@@ -435,13 +451,16 @@ export async function startBatchScrapeJob() {
     if (!batchRuntime.dirHandle) return;
   }
   if (batchRuntime.mode === 'recalbox_gamelist') {
-    if (!hasSelectedGamelistGames()) {
+    const isBrandOnly = getGamelistContentMode() === 'marquee_only' &&
+      !Boolean(document.getElementById('batch-mq-inc-games')?.checked);
+    if (!hasSelectedGamelistGames() && !isBrandOnly) {
       setBatchStatusMsg(t('batch_err_need_gamelist'), true);
       return;
     }
     const slice = getGamelistJobPayloadSlice();
     batchRuntime.gamelistFiles = slice.files;
     batchRuntime.selectedGamelistSystems = slice.selectedSystems;
+    batchRuntime.gamelistManufacturers = slice.manufacturers || [];
   }
 
   acquireBatchBackgroundKeepAlive();
@@ -505,7 +524,11 @@ export async function controlActiveBatchJob(action) {
       if (action === 'pause' || action === 'cancel') releaseBatchBackgroundKeepAlive();
       if (action === 'resume') {
         acquireBatchBackgroundKeepAlive();
-        if (!batchRuntime.isWorkerStreaming) ensureStatusObserverForJob(d.job.job_id);
+        if (batchRuntime.dirHandle && !batchRuntime.isWorkerStreaming) {
+          startDirectWorkerStream(d.job, batchRuntime.dirHandle);
+        } else if (!batchRuntime.isWorkerStreaming) {
+          ensureStatusObserverForJob(d.job.job_id);
+        }
       }
     }
   } catch (err) {

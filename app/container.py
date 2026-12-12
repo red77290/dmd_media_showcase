@@ -85,6 +85,24 @@ def _resolve_batch_job_repository() -> Any:
     return json_batch_job_repository
 
 
+def _resolve_marquee_renderer() -> Any:
+    from app.infrastructure.rendering.pixel_perfect_marquee import pil_marquee_renderer
+
+    return pil_marquee_renderer
+
+
+def _resolve_brand_logo_source() -> Any:
+    from app.infrastructure.scrapers.marquee_sources import wikimedia_brand_logo_adapter
+
+    return wikimedia_brand_logo_adapter
+
+
+def _resolve_pixelcade_catalog() -> Any:
+    from app.infrastructure.scrapers.marquee_sources import github_pixelcade_catalog_adapter
+
+    return github_pixelcade_catalog_adapter
+
+
 def register_default_ports() -> None:
     """Bind all default Infrastructure singletons into `default_port_registry`."""
     default_port_registry.register("mqtt_gateway", _resolve_mqtt_gateway)
@@ -99,6 +117,9 @@ def register_default_ports() -> None:
     default_port_registry.register("batch_gif_composer", _resolve_batch_gif_composer)
     default_port_registry.register("batch_artifact_queue", _resolve_batch_artifact_queue)
     default_port_registry.register("batch_job_repository", _resolve_batch_job_repository)
+    default_port_registry.register("marquee_renderer", _resolve_marquee_renderer)
+    default_port_registry.register("brand_logo_source", _resolve_brand_logo_source)
+    default_port_registry.register("pixelcade_catalog", _resolve_pixelcade_catalog)
 
 
 register_default_ports()

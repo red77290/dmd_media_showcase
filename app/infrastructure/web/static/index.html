@@ -1385,8 +1385,54 @@
             </div>
           </div>
 
+          <!-- WHAT TO GENERATE FROM GAMELIST.XML: VIDEOS / MARQUEES / BOTH -->
+          <div class="field" style="margin-top:12px">
+            <label data-i18n="batch_gl_content_mode_lbl">📦 Content to Generate from gamelist.xml</label>
+            <div class="gl-content-mode-grid" id="batch-gl-content-mode-grid">
+              <button type="button" class="gl-content-mode-btn active" data-gl-content="both" onclick="setGamelistContentMode('both')">
+                <strong data-i18n="batch_gl_cm_both_title">⚡ Showcase Videos + Marquees</strong>
+                <span data-i18n="batch_gl_cm_both_sub">1 scrape pass: showcase/&lt;sys&gt;/&lt;rom&gt; + pixel-perfect pixelcade/&lt;sys&gt;/&lt;rom&gt;</span>
+              </button>
+              <button type="button" class="gl-content-mode-btn" data-gl-content="marquee_only" onclick="setGamelistContentMode('marquee_only')">
+                <strong data-i18n="batch_gl_cm_marquee_title">🏷️ Pixel-Perfect Marquees Only</strong>
+                <span data-i18n="batch_gl_cm_marquee_sub">Fast (zero video encoding): native panel W×H marquees + system &amp; publisher logos</span>
+              </button>
+              <button type="button" class="gl-content-mode-btn" data-gl-content="showcase_only" onclick="setGamelistContentMode('showcase_only')">
+                <strong data-i18n="batch_gl_cm_showcase_title">🎬 Showcase Videos &amp; Cards Only</strong>
+                <span data-i18n="batch_gl_cm_showcase_sub">In-game showcase/&lt;sys&gt;/&lt;rom&gt; clips only (keeps existing Pixelcade untouched)</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- PIXEL-PERFECT MARQUEE OPTIONS (VISIBLE IN BOTH & MARQUEE_ONLY) -->
+          <div id="batch-marquee-options-panel" class="batch-mq-panel">
+            <div class="batch-mq-toggles">
+              <label class="chk-pill"><input type="checkbox" id="batch-mq-inc-games" checked /> <span data-i18n="batch_mq_inc_games">🎮 Games (pixelcade/&lt;sys&gt;/&lt;rom&gt;.{png,gif})</span></label>
+              <label class="chk-pill"><input type="checkbox" id="batch-mq-inc-systems" checked /> <span data-i18n="batch_mq_inc_systems">🕹️ System Logos (console/default-&lt;sys&gt;)</span></label>
+              <label class="chk-pill"><input type="checkbox" id="batch-mq-inc-publishers" checked /> <span data-i18n="batch_mq_inc_publishers">🏢 Recalbox Arcade Publishers (console/default-&lt;pub&gt;)</span></label>
+              <label class="chk-pill"><input type="checkbox" id="batch-mq-only-missing" /> <span data-i18n="batch_mq_only_missing">🔎 Only missing vs red77290/pixelcade catalog</span></label>
+            </div>
+            <div class="form-grid-2" style="margin-top:8px">
+              <div class="field">
+                <label data-i18n="batch_mq_strategy_lbl">LED Marquee Fit Strategy</label>
+                <select id="batch-mq-strategy">
+                  <option value="auto" data-i18n="batch_mq_strat_auto" selected>✨ Auto (Static PNG if aspect fits, smooth scrolling GIF otherwise)</option>
+                  <option value="static_png" data-i18n="batch_mq_strat_static">🖼️ Static Non-Interlaced PNG Only (#000000 fit)</option>
+                  <option value="scroll_v_gif" data-i18n="batch_mq_strat_scroll_v">↕ Vertical Scrolling GIF</option>
+                  <option value="scroll_h_gif" data-i18n="batch_mq_strat_scroll_h">↔ Horizontal Scrolling GIF</option>
+                </select>
+              </div>
+              <div class="field" style="justify-content:center">
+                <span id="batch-mq-publishers-badge" class="vault-note" style="margin:0" data-i18n="batch_mq_pubs_default_hint">Using curated Recalbox arcade publishers (or auto-detected from recalbox.conf on console scan).</span>
+              </div>
+            </div>
+            <div class="batch-mq-notice" data-i18n="batch_mq_sd_notice">
+              💡 MicroSD Tip: Generated marquees use exact Recalbox folder names and take #1 priority on ArcadeMatrix &amp; RPi (zero fallback). For a full custom-resolution pack (e.g. 256×64), you can delete the old community /pixelcade folder on your microSD to save 1–2 GB. For a partial scrape, keeping it acts as a safe fallback.
+            </div>
+          </div>
+
           <div class="form-grid-2" style="margin-top:8px">
-            <div class="field">
+            <div class="field" id="batch-gl-format-field">
               <label data-i18n="batch_gl_format_lbl">Offline Showcase Container Format</label>
               <select id="batch-gl-output-format">
                 <option value="dmdz" data-i18n="batch_gl_fmt_dmdz" selected>⚡ .dmdz (16-bit Lossless RGB565 — Identical to Live Stream)</option>
@@ -1412,6 +1458,8 @@
           </button>
         </div>
 
+        <!-- SHOWCASE VIDEO / CARD COMPOSITION CONTROLS (HIDDEN IN MARQUEE-ONLY MODE) -->
+        <div id="batch-showcase-media-controls">
         <!-- 1-CLICK COMPOSITION PRESETS WITH VISUAL DMD RENDERING ICONS -->
         <div class="field" style="margin-top:12px">
           <label data-i18n="batch_preset_lbl">1-Click GIF Composition ('À la carte')</label>
@@ -1548,6 +1596,7 @@
             </div>
           </div>
         </div>
+        </div>
 
         <!-- SIMPLE RESOLUTION + DURATION (2..120s) + LET ME HANDLE IT -->
         <div class="form-grid" style="margin-top:14px">
@@ -1569,12 +1618,12 @@
             </div>
           </div>
 
-          <div class="field">
+          <div class="field" id="batch-video-dur-field">
             <label><span data-i18n="batch_lbl_vid_dur">Max Video Duration (2s – 120s)</span>: <b id="batch-video-dur-lbl">8s</b></label>
             <input type="range" id="batch-video-dur" min="2" max="120" step="1" value="8" oninput="onBatchDurationChange()" />
           </div>
 
-          <div class="field" style="justify-content:center">
+          <div class="field" id="batch-lmh-field" style="justify-content:center">
             <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:#fff;font-weight:600;margin-top:18px">
               <input type="checkbox" id="batch-let-me-handle" checked style="width:18px;height:18px;flex:0 0 18px" />
               <span data-i18n="batch_lbl_lmh">🚀 Let Me Handle It (Auto-Action AI + Smart LED Color Boost)</span>
@@ -1724,6 +1773,44 @@
               <tr><td colspan="4" style="color:var(--muted)">—</td></tr>
             </tbody>
           </table>
+        </div>
+
+        <!-- STRUCTURED MISSING & TEMPORARY ERRORS REPORT PANEL -->
+        <div id="batch-issues-panel" class="batch-issues-panel" style="display:none">
+          <div class="batch-issues-head">
+            <div>
+              <strong style="color:#fff" data-i18n="batch_issues_title">📋 Missing &amp; Temporary Error Report</strong>
+              <div id="batch-issues-summary-badges" class="badges" style="margin-top:6px"></div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              <button type="button" id="btn-batch-retry-transient" class="mini-btn" onclick="retryBatchTransientErrors()" data-i18n="btn_batch_retry_transient">🔄 Retry Temporary Errors</button>
+              <button type="button" class="secondary mini-btn" onclick="retryBatchAllUnresolved()" data-i18n="btn_batch_retry_all">🔁 Retry All Unresolved</button>
+              <button type="button" id="btn-batch-abandon-not-found" class="secondary mini-btn" onclick="abandonBatchNotFound()" data-i18n="btn_batch_abandon_nf">🚫 Abandon Not Found</button>
+              <button type="button" class="secondary mini-btn" onclick="exportBatchIssuesReport()" data-i18n="btn_batch_export_report">📥 Export (.json)</button>
+            </div>
+          </div>
+          <div class="batch-issue-filters">
+            <button type="button" class="secondary mini-btn batch-issue-filter-btn active" data-issue-filter="all" onclick="setBatchIssuesFilter('all')" data-i18n="opt_all">All</button>
+            <button type="button" class="secondary mini-btn batch-issue-filter-btn" data-issue-filter="transient_error" onclick="setBatchIssuesFilter('transient_error')" data-i18n="batch_issue_transient_lbl">Temporary Error</button>
+            <button type="button" class="secondary mini-btn batch-issue-filter-btn" data-issue-filter="not_found" onclick="setBatchIssuesFilter('not_found')" data-i18n="batch_issue_not_found_lbl">Not Found</button>
+            <button type="button" class="secondary mini-btn batch-issue-filter-btn" data-issue-filter="abandoned" onclick="setBatchIssuesFilter('abandoned')" data-i18n="batch_issue_abandoned_lbl">Abandoned</button>
+          </div>
+          <div class="table-wrap" style="max-height:300px;overflow-y:auto">
+            <table class="clients-table">
+              <thead>
+                <tr>
+                  <th data-i18n="batch_issue_th_sys">System</th>
+                  <th data-i18n="batch_issue_th_item">Item / Target</th>
+                  <th data-i18n="batch_issue_th_status">Category</th>
+                  <th data-i18n="batch_issue_th_reason">Reason</th>
+                  <th class="actions-cell" data-i18n="batch_issue_th_actions">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="batch-issues-tbody">
+                <tr><td colspan="5" style="color:var(--muted)">—</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>
