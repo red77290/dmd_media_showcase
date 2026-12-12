@@ -1,5 +1,16 @@
 import { clearField, initApiKeyFromUrl, togglePwd } from './api.js';
 import { clearBatchBubbles, onBatchBubbleSearch, toggleBatchBubble } from './batch_bubbles.js';
+import {
+  abandonBatchNotFound,
+  abandonBatchSingleIssue,
+  exportBatchIssuesReport,
+  refreshBatchIssuesReport,
+  retryBatchAllUnresolved,
+  retryBatchSingleIssue,
+  retryBatchTransientErrors,
+  setBatchIssuesFilter,
+  setGamelistContentMode
+} from './batch_marquee_pack.js';
 import { I18N, getCurrentUiLang, setCurrentUiLang, t } from './i18n/index.js';
 import {
   jumpToStudioChapter,
@@ -195,6 +206,8 @@ export function setUiLang(lang) {
 }
 
 const WINDOW_HANDLERS = {
+  abandonBatchNotFound,
+  abandonBatchSingleIssue,
   applyGamelistSystemModal,
   applyTagPickerModal,
   attachNewFolderToActiveBatchJob,
@@ -213,6 +226,7 @@ const WINDOW_HANDLERS = {
   enqueueCandidate,
   enqueueStudioSim,
   evictOnDemandCache,
+  exportBatchIssuesReport,
   fetchConsoleGamelists,
   jumpToQueueFromInspector,
   jumpToQueueStudio,
@@ -257,6 +271,7 @@ const WINDOW_HANDLERS = {
   redrawBatchCardPreviewFrame,
   redrawCurrentStudioFrame,
   refreshAll,
+  refreshBatchIssuesReport,
   removeQueueItem,
   removeSlotTag,
   renderGamelistSystemModal,
@@ -265,6 +280,9 @@ const WINDOW_HANDLERS = {
   requestBatchCardPreviewNow,
   requestStudioCardPreviewNow,
   resetHistory,
+  retryBatchAllUnresolved,
+  retryBatchSingleIssue,
+  retryBatchTransientErrors,
   returnToDmdRotationEditor,
   runBatchSampleSearch,
   runCandidateSearch,
@@ -289,7 +307,9 @@ const WINDOW_HANDLERS = {
   selectStudioLayout,
   selectVisibleTagModal,
   setBatchBaseRes,
+  setBatchIssuesFilter,
   setBatchMode,
+  setGamelistContentMode,
   setStudioBaseRes,
   setUiLang,
   skipSelectedDmd,

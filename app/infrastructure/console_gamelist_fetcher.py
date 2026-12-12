@@ -21,6 +21,7 @@ import tarfile
 from typing import Dict, List, Literal, Optional, Tuple
 
 from app.domain.batch_scraper_specs import FolderNamingPolicy
+from app.domain.marquee_pack_specs import parse_recalbox_conf_manufacturers
 
 logger = logging.getLogger("dmd_showcase.console_fetcher")
 
@@ -75,6 +76,7 @@ class ConsoleFetchResult:
     detected_os: str
     method: str
     files: Tuple[FetchedGamelistFile, ...]
+    manufacturers: Tuple[str, ...] = ()
 
 
 def validate_console_host(raw_host: str) -> str:
@@ -279,12 +281,31 @@ def _try_fetch_windows_smb(
     if not files:
         return None
     detected_os = _ordered_presets(host, preset)[0]
+    manufacturers: Tuple[str, ...] = ()
+    try:
+        conf_path = Path(f"\\\\{host}\\share\\system\\recalbox.conf")
+        if conf_path.is_file():
+            manufacturers = tuple(parse_recalbox_conf_manufacturers(conf_path.read_text(encoding="utf-8", errors="replace")))
+    except OSError:
+        manufacturers = ()
     return ConsoleFetchResult(
         host=host,
         detected_os=detected_os,
         method="smb_share",
         files=tuple(files),
+        manufacturers=manufacturers,
     )
+
+
+def _fetch_recalbox_manufacturers_ssh(client: object) -> Tuple[str, ...]:
+    """Read-only extraction of `emulationstation.arcade.manufacturers` from `/recalbox/share/system/recalbox.conf`."""
+    cmd = 'if [ -f "/recalbox/share/system/recalbox.conf" ]; then grep -i "^emulationstation\\.arcade\\.manufacturers" /recalbox/share/system/recalbox.conf 2>/dev/null || true; fi'
+    try:
+        _, stdout, _ = client.exec_command(cmd, timeout=5.0)  # type: ignore[attr-defined]
+        raw = stdout.read(65536).decode("utf-8", errors="replace")
+        return tuple(parse_recalbox_conf_manufacturers(raw))
+    except Exception:
+        return ()
 
 
 def _fetch_via_ssh_tar(client: object, root_dir: str) -> List[FetchedGamelistFile]:
@@ -457,9 +478,11 @@ def fetch_console_gamelists_sync(
                 fetched = _fetch_via_sftp(connected_client, root_dir)
                 method = "ssh_sftp"
             if fetched:
+                manufacturers = _fetch_recalbox_manufacturers_ssh(connected_client) if root_os == "recalbox" else ()
                 logger.info(
-                    "Fetched %d gamelist.xml files from %s (%s) via %s",
+                    "Fetched %d gamelist.xml files (+%d publishers) from %s (%s) via %s",
                     len(fetched),
+                    len(manufacturers),
                     clean_host,
                     root_os,
                     method,
@@ -469,6 +492,7 @@ def fetch_console_gamelists_sync(
                     detected_os=root_os,
                     method=method,
                     files=tuple(fetched),
+                    manufacturers=manufacturers,
                 )
     finally:
         try:

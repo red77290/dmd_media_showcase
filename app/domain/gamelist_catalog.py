@@ -169,10 +169,16 @@ class GamelistGameEntry:
     developer: str = ""
     publisher: str = ""
     hidden: bool = False
+    raw_system: str = ""
+
+    @property
+    def recalbox_folder(self) -> str:
+        return (self.raw_system or self.system or "arcade").strip().lower()
 
     def to_dict(self) -> dict[str, object]:
         return {
             "system": self.system,
+            "raw_system": self.raw_system,
             "rom_path": self.rom_path,
             "rom_stem": self.rom_stem,
             "title": self.title,
@@ -190,6 +196,7 @@ class GamelistGameEntry:
     def from_dict(cls, data: dict[str, object]) -> "GamelistGameEntry":
         return cls(
             system=str(data.get("system") or ""),
+            raw_system=str(data.get("raw_system") or ""),
             rom_path=str(data.get("rom_path") or ""),
             rom_stem=str(data.get("rom_stem") or ""),
             title=str(data.get("title") or ""),
@@ -415,6 +422,14 @@ def parse_recalbox_gamelist_xml(
         provider_system_text=provider_sys,
         first_rom_path=sample_path,
     )
+    raw_dir_seg = ""
+    norm_src = (source_relpath or "").replace("\\", "/").strip("/")
+    if norm_src:
+        seg_parts = [p for p in norm_src.split("/") if p]
+        if len(seg_parts) >= 2 and seg_parts[-1].lower().endswith(".xml"):
+            cand_raw = _clean_gamelist_segment(seg_parts[-2])
+            if cand_raw:
+                raw_dir_seg = cand_raw.lower()
 
     entries: List[GamelistGameEntry] = []
     seen_keys: Set[Tuple[str, str]] = set()
@@ -454,6 +469,7 @@ def parse_recalbox_gamelist_xml(
         entries.append(
             GamelistGameEntry(
                 system=item_sys,
+                raw_system=raw_dir_seg or item_sys,
                 rom_path=raw_path,
                 rom_stem=rom_stem,
                 title=raw_title,

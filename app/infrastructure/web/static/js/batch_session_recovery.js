@@ -13,6 +13,7 @@
 import { apiFetch, clampFloatInput, clampIntInput, esc, getActiveApiKey } from './api.js';
 import { getSelectedBatchFilters } from './batch_bubbles.js';
 import { updateBatchDocumentTitleProgress } from './batch_keepalive.js';
+import { getMarqueePackPayloadSlice, updateBatchIssuesPanel } from './batch_marquee_pack.js';
 import { getCurrentUiLang, t } from './i18n/index.js';
 
 const IDB_NAME = 'dmd_showcase_batch_fs';
@@ -345,9 +346,10 @@ export function renderBatchProgressCardAndBanner(snap, opts = {}) {
   const cancelBtn = document.getElementById('btn-batch-cancel');
   const dismissBtn = document.getElementById('btn-batch-dismiss');
   if (pauseBtn) pauseBtn.style.display = isRunning ? '' : 'none';
-  if (resumeBtn) resumeBtn.style.display = isPaused ? '' : 'none';
+  if (resumeBtn) resumeBtn.style.display = (isPaused || Boolean(snap.can_resume)) ? '' : 'none';
   if (cancelBtn) cancelBtn.style.display = isTerminal ? 'none' : '';
   if (dismissBtn) dismissBtn.style.display = isTerminal ? '' : 'none';
+  updateBatchIssuesPanel(snap);
 
   const recentTbody = document.getElementById('batch-recent-tbody');
   if (recentTbody && Array.isArray(snap.recent_items)) {
@@ -386,9 +388,13 @@ export function buildBatchJobRequestPayload(runtime, useDirectFolder, accentColo
   const badgeEl = document.getElementById('batch-chk-badge');
   const yearEl = document.getElementById('batch-chk-year');
   const ratingEl = document.getElementById('batch-chk-rating');
+  const mqSlice = runtime.mode === 'recalbox_gamelist'
+    ? getMarqueePackPayloadSlice(runtime.gamelistManufacturers || [])
+    : { gamelist_content_mode: 'auto', marquee_options: null, manufacturers: [] };
 
   return {
     mode: runtime.mode,
+    gamelist_content_mode: mqSlice.gamelist_content_mode,
     delivery_mode: useDirectFolder ? 'direct_folder' : 'zip_stream',
     domain: dom,
     lang,
@@ -404,6 +410,8 @@ export function buildBatchJobRequestPayload(runtime, useDirectFolder, accentColo
     safe_ascii_folders: Boolean(document.getElementById('batch-safe-ascii')?.checked),
     wrap_orientation_root: Boolean(document.getElementById('batch-wrap-orient')?.checked),
     include_marquee_png_companion: Boolean(document.getElementById('batch-marquee-png')?.checked),
+    marquee_options: mqSlice.marquee_options,
+    manufacturers: mqSlice.manufacturers,
     override_existing: Boolean(document.getElementById('batch-override-existing')?.checked),
     preset: runtime.preset,
     chapters: {

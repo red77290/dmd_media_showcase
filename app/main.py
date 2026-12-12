@@ -47,6 +47,7 @@ from app.infrastructure.http.routers import (
     consume_once,
     discovery,
     e2e_fixtures,
+    marquee_studio,
     rotation_batch,
     studio,
     system_admin,
@@ -212,6 +213,7 @@ app.include_router(discovery.router)
 app.include_router(clients_and_queue.router)
 app.include_router(studio.router)
 app.include_router(batch_scraper.router)
+app.include_router(marquee_studio.router)
 app.include_router(consume_once.router)
 app.include_router(rotation_batch.router)
 e2e_fixtures.install_e2e_routes_and_middleware(app, scraper_registry)
