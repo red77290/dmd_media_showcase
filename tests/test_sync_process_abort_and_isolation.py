@@ -381,3 +381,183 @@ def test_delete_entire_client_queue_http_endpoint_is_idempotent(
         assert r_empty.status_code == 200
         assert r_empty.json()["status"] == "cleared"
         assert r_empty.json()["cleared_count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_online_sync_search_matches_batch_scraper_parity():
+    from app.application.sync_slot_rules import search_candidate_with_fallback
+
+    calls: List[Tuple[str, List[str]]] = []
+
+    class _ParityChain:
+        async def search_candidates(
+            self, criteria: FilterCriteria, query: str, limit: int = 1
+        ) -> List[MediaCandidate]:
+            sys_list = list(criteria.systems or [])
+            calls.append((query, sys_list))
+            # 1) SNES clean title returns a rich card without upstream video_url
+            if query == "Super Mario Kart" and sys_list == ["snes"]:
+                return [
+                    MediaCandidate(
+                        id="games_snes_smk",
+                        domain="games",
+                        title="Super Mario Kart",
+                        year="1992",
+                        badge="SNES",
+                        badge_color="#5C6BC0",
+                        subtitle="Racing",
+                        rating="9.5",
+                        synopsis="Classic Mode 7 kart racing game.",
+                        poster_url="https://example.com/smk.png",
+                        video_url=None,
+                        youtube_url=None,
+                    )
+                ]
+            # 2) Arcade ROM stem returns a barebones stub (no synopsis, no video),
+            #    while fallback title returns a rich candidate
+            if query == "mslugx_alt" and sys_list == ["neogeo"]:
+                return [
+                    MediaCandidate(
+                        id="games_stub_mslugx",
+                        domain="games",
+                        title="mslugx_alt",
+                        year="",
+                        badge="NEO-GEO",
+                        badge_color="#E53935",
+                        subtitle="",
+                        rating="",
+                        synopsis="",
+                        poster_url="https://example.com/thumb.png",
+                    )
+                ]
+            if query == "Metal Slug X" and sys_list == ["neogeo"]:
+                return [
+                    MediaCandidate(
+                        id="games_rich_mslugx",
+                        domain="games",
+                        title="Metal Slug X",
+                        year="1999",
+                        badge="NEO-GEO",
+                        badge_color="#E53935",
+                        subtitle="Run & Gun",
+                        rating="9.4",
+                        synopsis="SNK arcade run-and-gun masterpiece.",
+                        poster_url="https://example.com/mslugx.png",
+                        video_url="https://example.com/mslugx.mp4",
+                    )
+                ]
+            # 3) Cross-system fallback for Sega 32X Doom
+            if query == "Doom" and sys_list == []:
+                return [
+                    MediaCandidate(
+                        id="games_igdb_doom",
+                        domain="games",
+                        title="Doom",
+                        year="1994",
+                        badge="DOS",
+                        badge_color="#555555",
+                        subtitle="FPS",
+                        rating="9.0",
+                        synopsis="Iconic first-person shooter.",
+                        poster_url="https://example.com/doom.png",
+                    )
+                ]
+            return []
+
+        async def search_on_demand(self, *args: Any, **kwargs: Any) -> None:
+            return None
+
+    chain = _ParityChain()
+
+    # Case 1: Home console strips `(Europe)` FIRST and gets automatic `ytsearch1:` gameplay fallback
+    snes_crit = FilterCriteria(domain="games", systems=["snes"], lang="fr")
+    snes_cand = await search_candidate_with_fallback(
+        chain,  # type: ignore[arg-type]
+        "games",
+        snes_crit,
+        primary_query="Super Mario Kart (Europe)",
+        fallback_query="",
+    )
+    assert snes_cand is not None
+    assert calls[0] == ("Super Mario Kart", ["snes"])
+    assert snes_cand.youtube_url == "ytsearch1:Super Mario Kart Super Nintendo gameplay"
+
+    # Case 2: Arcade keeps ROM stem first, retries past sparse stub to rich fallback title
+    calls.clear()
+    neo_crit = FilterCriteria(domain="games", systems=["neogeo"], lang="fr")
+    neo_cand = await search_candidate_with_fallback(
+        chain,  # type: ignore[arg-type]
+        "games",
+        neo_crit,
+        primary_query="mslugx_alt",
+        fallback_query="Metal Slug X",
+    )
+    assert neo_cand is not None
+    assert calls == [("mslugx_alt", ["neogeo"]), ("Metal Slug X", ["neogeo"])]
+    assert neo_cand.id == "games_rich_mslugx"
+    assert neo_cand.video_url == "https://example.com/mslugx.mp4"
+
+    # Case 3: Cross-system fallback restores canonical target system badge/color + YouTube query
+    calls.clear()
+    s32x_crit = FilterCriteria(domain="games", systems=["32x"], lang="fr")
+    doom_cand = await search_candidate_with_fallback(
+        chain,  # type: ignore[arg-type]
+        "games",
+        s32x_crit,
+        primary_query="Doom (Europe)",
+        fallback_query="Doom (Europe)",
+    )
+    assert doom_cand is not None
+    assert ("Doom", ["32x"]) in calls
+    assert ("Doom", []) in calls
+    assert doom_cand.badge == "32X"
+    assert doom_cand.badge_color == "#0D47A1"
+    assert doom_cand.extra_meta["system"] == "sega32x"
+    assert doom_cand.youtube_url == "ytsearch1:Doom Sega 32X gameplay"
+
+
+def test_video_pipeline_rescues_failed_game_video_url_with_youtube_search(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from types import SimpleNamespace
+    from app.infrastructure.rendering import video_pipeline
+
+    yt_calls: List[str] = []
+
+    def _fail_download(url: str, timeout: float = 12.0) -> bytes:
+        return b""
+
+    def _fake_extract(
+        video_page_url: str,
+        out_mp4: Path,
+        max_duration_s: float = 8.0,
+        max_filesize_mb: int = 60,
+    ) -> bool:
+        yt_calls.append(video_page_url)
+        out_mp4.write_bytes(b"\x00" * 16384)
+        return True
+
+    class _FakeProc:
+        def process_video_trailer(self, **kwargs: Any) -> Any:
+            return SimpleNamespace(frame_count=120, fps=15, duration_s=8.0, quality_score=90)
+
+    monkeypatch.setattr(video_pipeline, "resolve_active_downloader", lambda: _fail_download)
+    monkeypatch.setattr(video_pipeline, "extract_hd_youtube_clip_ytdlp", _fake_extract)
+    monkeypatch.setattr(video_pipeline, "DmdMediaProcessor", _FakeProc)
+
+    res = video_pipeline.build_video_assets_worker_task(
+        item_dir=str(tmp_path / "smk"),
+        title="Super Mario Kart",
+        badge="SNES",
+        palette=(92, 107, 192),
+        video_url="https://example.com/broken.mp4",
+        youtube_url=None,
+        width=128,
+        height=32,
+        fps=15,
+        max_duration_s=8.0,
+        domain="games",
+    )
+    assert res["has_video"] is True
+    assert yt_calls == ["ytsearch1:Super Mario Kart SNES gameplay"]
+

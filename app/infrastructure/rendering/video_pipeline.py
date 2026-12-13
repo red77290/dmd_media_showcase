@@ -100,6 +100,20 @@ def build_video_assets_worker_task(
                 max_duration_s=max_duration_s,
                 max_filesize_mb=ytdlp_max_filesize_mb,
             )
+    elif not have_real_video and video_url and domain == "games" and (title or "").strip():
+        yt_fallback = f"ytsearch1:{title.strip()} {(badge or '').strip()} gameplay".strip()
+        logger.info(
+            "[CONVERTER] Upstream video_url failed for game '%s' (%s) -> retrying YouTube fallback '%s'",
+            title,
+            video_url,
+            yt_fallback,
+        )
+        have_real_video = extract_hd_youtube_clip_ytdlp(
+            video_page_url=yt_fallback,
+            out_mp4=src_video_path,
+            max_duration_s=max_duration_s,
+            max_filesize_mb=ytdlp_max_filesize_mb,
+        )
 
     if not have_real_video:
         src_video_path.unlink(missing_ok=True)

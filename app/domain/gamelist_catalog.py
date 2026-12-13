@@ -506,14 +506,18 @@ def clean_gamelist_search_title(raw: str) -> str:
     return " ".join(txt.split())
 
 
-def build_gamelist_search_queries(entry: GamelistGameEntry, canonical_system: str) -> List[str]:
-    """Return ordered, deduplicated search queries optimized for arcade vs home-console gamelists."""
-    clean_title = clean_gamelist_search_title(entry.title)
-    clean_rom = clean_gamelist_search_title(entry.rom_stem)
+def build_ordered_game_search_queries(
+    rom_stem: str,
+    title: str,
+    canonical_system: str,
+) -> List[str]:
+    """Return ordered, deduplicated search queries optimized for arcade vs home-console titles."""
+    clean_title = clean_gamelist_search_title(title)
+    clean_rom = clean_gamelist_search_title(rom_stem)
     raw_order = (
-        [entry.rom_stem, clean_title, clean_rom, entry.title]
-        if is_arcade_system(canonical_system)
-        else [clean_title, clean_rom, entry.title, entry.rom_stem]
+        [rom_stem, clean_title, clean_rom, title]
+        if canonical_system and is_arcade_system(canonical_system)
+        else [clean_title, clean_rom, title, rom_stem]
     )
     queries: List[str] = []
     seen: Set[str] = set()
@@ -526,10 +530,73 @@ def build_gamelist_search_queries(entry: GamelistGameEntry, canonical_system: st
     return queries
 
 
+def build_gamelist_search_queries(entry: GamelistGameEntry, canonical_system: str) -> List[str]:
+    """Return ordered, deduplicated search queries optimized for arcade vs home-console gamelists."""
+    return build_ordered_game_search_queries(entry.rom_stem, entry.title, canonical_system)
+
+
 def _system_display_label(canonical_system: str) -> str:
+    if not canonical_system:
+        return ""
     meta = RETRO_SYSTEM_CATALOG.get(canonical_system) or {}
     labels = meta.get("labels") if isinstance(meta.get("labels"), dict) else {}
     return str(labels.get("en") or meta.get("badge") or canonical_system.upper())
+
+
+def build_game_youtube_fallback_query(
+    title: str,
+    canonical_system: str = "",
+    badge: str = "",
+) -> str:
+    """Build a deterministic `ytsearch1:` gameplay fallback query for a retro game candidate."""
+    q_title = clean_gamelist_search_title(title) or (title or "").strip()
+    if not q_title:
+        return ""
+    raw_sys_lbl = _system_display_label(canonical_system) if canonical_system else (badge or "").strip()
+    sys_lbl = clean_gamelist_search_title(raw_sys_lbl) or raw_sys_lbl
+    parts = [p for p in (q_title, sys_lbl, "gameplay") if p]
+    return f"ytsearch1:{' '.join(parts)}"
+
+
+def apply_canonical_system_identity(
+    cand: MediaCandidate,
+    canonical_system: str,
+) -> MediaCandidate:
+    """Enforce the target retro system badge, accent color, palette, and `extra_meta['system']`."""
+    if not canonical_system:
+        return cand
+    smeta = RETRO_SYSTEM_CATALOG.get(canonical_system) or {}
+    if smeta.get("badge"):
+        cand.badge = str(smeta["badge"])
+    if smeta.get("color"):
+        cand.badge_color = str(smeta["color"])
+    if smeta.get("palette"):
+        cand.theme_palette = tuple(smeta["palette"])  # type: ignore[assignment]
+    cand.extra_meta = {
+        **(cand.extra_meta or {}),
+        "system": canonical_system,
+    }
+    return cand
+
+
+def ensure_game_candidate_video_fallback(
+    cand: MediaCandidate,
+    canonical_system: str = "",
+    fallback_title: str = "",
+) -> MediaCandidate:
+    """Populate a `ytsearch1:` gameplay lookup when a game candidate has no video or YouTube URL."""
+    if cand.domain != "games":
+        return cand
+    if not (cand.video_url or "").strip() and not (cand.youtube_url or "").strip():
+        cand_sys = canonical_system or str((cand.extra_meta or {}).get("system") or "").strip().lower()
+        yt_q = build_game_youtube_fallback_query(
+            cand.title or fallback_title,
+            canonical_system=cand_sys,
+            badge=cand.badge,
+        )
+        if yt_q:
+            cand.youtube_url = yt_q
+    return cand
 
 
 def apply_gamelist_candidate_overrides(
@@ -546,17 +613,12 @@ def apply_gamelist_candidate_overrides(
         cand.rating = entry.rating
     if entry.title:
         cand.title = clean_gamelist_search_title(entry.title) or entry.title
-    smeta = RETRO_SYSTEM_CATALOG.get(canonical_system) or {}
-    if smeta.get("badge"):
-        cand.badge = str(smeta["badge"])
-    if smeta.get("color"):
-        cand.badge_color = str(smeta["color"])
-    if smeta.get("palette"):
-        cand.theme_palette = tuple(smeta["palette"])  # type: ignore[assignment]
-    if not cand.video_url and not cand.youtube_url:
-        q_title = clean_gamelist_search_title(entry.title or cand.title or entry.rom_stem)
-        if q_title:
-            cand.youtube_url = f"ytsearch1:{q_title} {_system_display_label(canonical_system)} gameplay"
+    apply_canonical_system_identity(cand, canonical_system)
+    ensure_game_candidate_video_fallback(
+        cand,
+        canonical_system=canonical_system,
+        fallback_title=entry.title or entry.rom_stem,
+    )
     cand.extra_meta = {
         **(cand.extra_meta or {}),
         "system": canonical_system,

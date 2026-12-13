@@ -7,6 +7,7 @@ Depends strictly on `app.domain.*` and `DomainSourceChainService` to preserve He
 
 from __future__ import annotations
 
+from dataclasses import replace
 import inspect
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
@@ -19,7 +20,14 @@ from app.domain.entities import (
     MediaCandidate,
     PanelGeometry,
 )
+from app.domain.gamelist_catalog import (
+    apply_canonical_system_identity,
+    build_ordered_game_search_queries,
+    clean_gamelist_search_title,
+    ensure_game_candidate_video_fallback,
+)
 from app.domain.ports.media_transcoder import IMediaTranscoderPort
+from app.domain.taxonomy.resolver import resolve_canonical_system
 
 
 def is_sync_dmd_id(dmd_id: str) -> bool:
@@ -174,6 +182,46 @@ async def _lookup_single_query(
     )
 
 
+def _resolve_target_canonical_system(criteria: FilterCriteria) -> str:
+    raw_sys = next(
+        (
+            str(s or "").strip()
+            for s in (criteria.systems or [])
+            if str(s or "").strip() and str(s or "").strip().lower() != "all"
+        ),
+        "",
+    )
+    if not raw_sys:
+        return ""
+    return (resolve_canonical_system(raw_sys) or raw_sys.lower()).strip()
+
+
+def _candidate_metadata_richness(cand: MediaCandidate) -> int:
+    score = 0
+    if (cand.synopsis or "").strip():
+        score += 3
+    if (cand.video_url or "").strip():
+        score += 4
+    elif (cand.youtube_url or "").strip():
+        score += 2
+    if cand.resolved_jacket_url():
+        score += 2
+    if (cand.marquee_url or "").strip():
+        score += 1
+    if (cand.year or "").strip():
+        score += 1
+    if (cand.rating or "").strip():
+        score += 1
+    return score
+
+
+def _is_sparse_game_candidate(cand: MediaCandidate) -> bool:
+    """Return True when a game match lacks both synopsis and any video source (e.g. thumbnail-only stub)."""
+    has_synopsis = bool((cand.synopsis or "").strip())
+    has_video = bool((cand.video_url or "").strip() or (cand.youtube_url or "").strip())
+    return not has_synopsis and not has_video
+
+
 async def search_candidate_with_fallback(
     chain_service: DomainSourceChainService,
     domain: DomainType,
@@ -182,15 +230,56 @@ async def search_candidate_with_fallback(
     fallback_query: str = "",
 ) -> Optional[MediaCandidate]:
     """
-    Search for `primary_query` (e.g. ROM basename `mslug`) first; if no match is found and
-    `fallback_query` (e.g. EmulationStation human title) is distinct and non-empty, retry with it.
+    Search for `primary_query` / `fallback_query` with full parity against Batch Scraper:
+    - For `games`: orders queries by arcade (ROM stem first) vs home console (cleaned title
+      without `(Europe)`/`(USA)`/`[!]` tags first), retries past sparse thumbnail-only stubs,
+      falls back to a broad cross-system lookup while restoring the target system badge/color,
+      and guarantees an automatic `ytsearch1:` gameplay video fallback when scrapers omit video.
+    - For other domains: searches `primary_query` first and falls back to `fallback_query`.
     """
-    cand = await _lookup_single_query(chain_service, domain, criteria, primary_query)
-    if cand is not None:
-        return cand
+    if domain != "games":
+        cand = await _lookup_single_query(chain_service, domain, criteria, primary_query)
+        if cand is not None:
+            return cand
 
-    clean_primary = str(primary_query or "").strip().lower()
-    clean_fallback = str(fallback_query or "").strip()
-    if clean_fallback and clean_fallback.lower() != clean_primary:
-        return await _lookup_single_query(chain_service, domain, criteria, clean_fallback)
-    return None
+        clean_primary = str(primary_query or "").strip().lower()
+        clean_fallback = str(fallback_query or "").strip()
+        if clean_fallback and clean_fallback.lower() != clean_primary:
+            return await _lookup_single_query(chain_service, domain, criteria, clean_fallback)
+        return None
+
+    canonical_system = _resolve_target_canonical_system(criteria)
+    queries = build_ordered_game_search_queries(
+        rom_stem=primary_query,
+        title=fallback_query,
+        canonical_system=canonical_system,
+    )
+
+    best_cand: Optional[MediaCandidate] = None
+    best_score = -1
+    for q_text in queries:
+        cand = await _lookup_single_query(chain_service, domain, criteria, q_text)
+        if cand is None:
+            continue
+        score = _candidate_metadata_richness(cand)
+        if best_cand is None or score > best_score:
+            best_cand = cand
+            best_score = score
+        if not _is_sparse_game_candidate(best_cand):
+            break
+
+    if best_cand is None and canonical_system:
+        clean_q = clean_gamelist_search_title(fallback_query or primary_query)
+        if len(clean_q) >= 4:
+            broad_crit = replace(criteria, systems=[])
+            broad_cand = await _lookup_single_query(chain_service, domain, broad_crit, clean_q)
+            if broad_cand is not None:
+                best_cand = apply_canonical_system_identity(broad_cand, canonical_system)
+
+    if best_cand is not None:
+        ensure_game_candidate_video_fallback(
+            best_cand,
+            canonical_system=canonical_system,
+            fallback_title=fallback_query or primary_query,
+        )
+    return best_cand
