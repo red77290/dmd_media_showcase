@@ -479,3 +479,35 @@ def test_batch_existing_media_index_and_dmdz_batch_finalizer_smart_override(tmp_
     assert frames.shape == (2, 32, 128)
     assert int(frames[0, 0, 0]) == 0xF800
     assert int(frames[1, 0, 0]) == 0x07E0
+
+
+def test_signature_normalizes_scroll_speed_legacy_aliases_and_60fps_batch_spec() -> None:
+    geom = PanelGeometry(width=128, height=32)
+
+    # 1. Scroll speed aliases (`normal` == `4`, `slow` == `2`, `fast` == `6`, `turbo` == `10`)
+    for named, num in (("slow", "2"), ("normal", "4"), ("fast", "6"), ("turbo", "10")):
+        c_named = FilterCriteria(domain="games", text_scroll_speed=named, video_fps=30)
+        c_num = FilterCriteria(domain="games", text_scroll_speed=num, video_fps=30)
+        assert compute_canonical_media_signature(geom, c_named) == compute_canonical_media_signature(geom, c_num)
+
+    # 2. Legacy RPi (`crt_amber`) and ESP32 (`dark_oled`, `full_bleed`, `minimal_banner`, `arcade_cabinet`) aliases
+    c_legacy = FilterCriteria(
+        domain="games",
+        card_layout="full_bleed",
+        card_theme="crt_amber",
+        text_scroll_speed="normal",
+        video_fps=30,
+    )
+    c_canonical = FilterCriteria(
+        domain="games",
+        card_layout="hero_banner",
+        card_theme="amber_dmd",
+        text_scroll_speed="4",
+        video_fps=30,
+    )
+    assert compute_canonical_media_signature(geom, c_legacy) == compute_canonical_media_signature(geom, c_canonical)
+
+    # 3. Batch Scraper encoding spec allows up to 60 FPS matching ESP32 / RPi / Live
+    enc_60 = GifEncodingSpec(width=128, height=32, fps=60).normalized()
+    assert enc_60.fps == 60
+

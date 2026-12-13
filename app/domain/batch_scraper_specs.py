@@ -234,7 +234,7 @@ class GifEncodingSpec:
     def normalized(self) -> "GifEncodingSpec":
         w = max(16, min(512, int(self.width or 128)))
         h = max(16, min(512, int(self.height or 32)))
-        f = max(6, min(30, int(self.fps or 15)))
+        f = max(6, min(60, int(self.fps or 15)))
         dur = clamp_batch_video_duration(self.video_max_duration_s)
         rej = max(0, min(95, int(self.reject_threshold or 0)))
         vmode = self.video_mode if self.video_mode in ("auto_action", "panorama", "center_crop") else "auto_action"

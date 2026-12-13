@@ -17,6 +17,11 @@ from typing import Any
 
 from app.domain.entities import FilterCriteria, PanelGeometry
 from app.domain.on_demand_cache_key import STREAM_PIPELINE_VERSION
+from app.domain.style_specs import (
+    normalize_card_layout_token,
+    normalize_card_theme_token,
+    normalize_scroll_speed_token,
+)
 
 DMDMETA_PREFIX = "DMDMETA:"
 DMDMETA_PREFIX_BYTES = b"DMDMETA:"
@@ -71,8 +76,8 @@ def compute_canonical_media_signature(
         "h": int(geometry.height),
         "lang": norm_lang,
         "card": eff_card,
-        "layout": str(criteria.card_layout or "classic_split").strip().lower() if eff_card else "-",
-        "theme": str(criteria.card_theme or "tinted").strip().lower() if eff_card else "-",
+        "layout": normalize_card_layout_token(criteria.card_layout) if eff_card else "-",
+        "theme": normalize_card_theme_token(criteria.card_theme) if eff_card else "-",
         "font": str(criteria.card_font or "arcade_pixel").strip().lower() if eff_card else "-",
         "accent": (str(criteria.card_accent_color or "auto").strip().lower() or "auto") if eff_card else "-",
         "badge": bool(criteria.show_badge) if eff_card else False,
@@ -81,7 +86,7 @@ def compute_canonical_media_signature(
         "hold_s": round(float(criteria.card_hold_s or 0.9), 2) if eff_card else 0.0,
         "poster": bool(criteria.include_poster) if eff_card else False,
         "synopsis": eff_syn,
-        "scroll": str(criteria.text_scroll_speed or "normal").strip().lower() if eff_syn else "-",
+        "scroll": normalize_scroll_speed_token(criteria.text_scroll_speed) if eff_syn else "-",
         "jpan": bool(criteria.jacket_panorama),
         "mpan": bool(criteria.marquee_panorama),
         "snaps": max(0, min(5, int(criteria.snapshot_panorama_count or 0))),

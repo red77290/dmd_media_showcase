@@ -428,7 +428,7 @@ export const I18N_EN = {
     batch_chk_video: "Include Gameplay / Trailer Video",
     batch_lbl_snaps: "Screenshots Count (0–5)",
     batch_lbl_pan_dur: "Panorama Duration (s)",
-    batch_lbl_fps: "Target GIF FPS (6–30)",
+    batch_lbl_fps: "Target GIF FPS (6–60)",
     batch_lbl_dither: "GIF Dithering",
     batch_lbl_palette: "RGB888 Palette Strategy",
     batch_opt_pal_scene: "Adaptive Per-Scene RGB888 (Best Multi-Chapter)",

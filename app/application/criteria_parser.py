@@ -21,9 +21,9 @@ from app.domain.entities import (
 )
 from app.domain.style_specs import (
     VALID_CARD_FONTS,
-    VALID_CARD_LAYOUTS,
-    VALID_CARD_THEMES,
-    VALID_SCROLL_SPEEDS,
+    normalize_card_layout_token,
+    normalize_card_theme_token,
+    normalize_scroll_speed_token,
 )
 from app.domain.taxonomy import resolve_canonical_genre, resolve_canonical_system
 
@@ -86,9 +86,7 @@ def parse_domain_criteria(
     else:
         decades = []
 
-    speed = str(raw_cfg.get("text_scroll_speed") or "normal").strip().lower()
-    if speed not in VALID_SCROLL_SPEEDS:
-        speed = "normal"
+    speed = normalize_scroll_speed_token(raw_cfg.get("text_scroll_speed"), default="4")
 
     default_cb = str(settings.default_color_boost or "auto").strip().lower()
     if default_cb not in ("auto", "pixel_art", "anime", "cinema"):
@@ -127,10 +125,8 @@ def parse_domain_criteria(
     req_fps = int(raw_cfg.get("video_fps") or 15)
     eff_video_fps = max(6, min(max_fps_ceiling, req_fps))
 
-    card_layout_raw = str(raw_cfg.get("card_layout") or "classic_split").strip().lower()
-    card_layout_val = card_layout_raw if card_layout_raw in VALID_CARD_LAYOUTS else "classic_split"
-    card_theme_raw = str(raw_cfg.get("card_theme") or "tinted").strip().lower()
-    card_theme_val = card_theme_raw if card_theme_raw in VALID_CARD_THEMES else "tinted"
+    card_layout_val = normalize_card_layout_token(raw_cfg.get("card_layout"), default="classic_split")
+    card_theme_val = normalize_card_theme_token(raw_cfg.get("card_theme"), default="tinted")
     card_font_raw = str(raw_cfg.get("card_font") or "arcade_pixel").strip().lower()
     card_font_val = card_font_raw if card_font_raw in VALID_CARD_FONTS else "arcade_pixel"
     card_accent_val = str(raw_cfg.get("card_accent_color") or "auto").strip() or "auto"

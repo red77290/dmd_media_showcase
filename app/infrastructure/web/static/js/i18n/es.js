@@ -428,7 +428,7 @@ export const I18N_ES = {
     batch_chk_video: "Incluir Vídeo Gameplay / Tráiler",
     batch_lbl_snaps: "Número de Capturas (0–5)",
     batch_lbl_pan_dur: "Duración Panorama (s)",
-    batch_lbl_fps: "FPS Objetivo del GIF (6–30)",
+    batch_lbl_fps: "FPS Objetivo del GIF (6–60)",
     batch_lbl_dither: "Tramado (Dithering GIF)",
     batch_lbl_palette: "Estrategia de Paleta RGB888",
     batch_opt_pal_scene: "RGB888 Adaptativa por Escena (Ideal Multicapítulo)",

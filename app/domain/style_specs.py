@@ -177,6 +177,54 @@ def normalize_card_style(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+_SCROLL_SPEED_ALIASES: Dict[str, str] = {
+    "slow": "2",
+    "normal": "4",
+    "fast": "6",
+    "turbo": "10",
+}
+
+_CARD_LAYOUT_ALIASES: Dict[str, str] = {
+    "full_bleed": "hero_banner",
+    "minimal_banner": "minimal_arcade",
+    "arcade_cabinet": "badge_header",
+}
+
+_CARD_THEME_ALIASES: Dict[str, str] = {
+    "dark_oled": "pure_black",
+    "crt_amber": "amber_dmd",
+}
+
+
+def normalize_scroll_speed_token(raw: object, default: str = "4") -> str:
+    """Normalize scroll speed tokens so named aliases (`normal`) and numeric levels (`4`) match 1:1."""
+    txt = str(raw if raw is not None else "").strip().lower()
+    if txt in _SCROLL_SPEED_ALIASES:
+        return _SCROLL_SPEED_ALIASES[txt]
+    if txt in VALID_SCROLL_SPEEDS:
+        return txt
+    fallback = str(default or "4").strip().lower()
+    return _SCROLL_SPEED_ALIASES.get(fallback, fallback if fallback in VALID_SCROLL_SPEEDS else "4")
+
+
+def normalize_card_layout_token(raw: object, default: str = "classic_split") -> str:
+    """Normalize card_layout names including legacy ESP32 aliases."""
+    txt = str(raw if raw is not None else "").strip().lower()
+    txt = _CARD_LAYOUT_ALIASES.get(txt, txt)
+    if txt in VALID_CARD_LAYOUTS:
+        return txt
+    return default if default in VALID_CARD_LAYOUTS else "classic_split"
+
+
+def normalize_card_theme_token(raw: object, default: str = "tinted") -> str:
+    """Normalize card_theme names including legacy ESP32 (`dark_oled`) and RPi (`crt_amber`) aliases."""
+    txt = str(raw if raw is not None else "").strip().lower()
+    txt = _CARD_THEME_ALIASES.get(txt, txt)
+    if txt in VALID_CARD_THEMES:
+        return txt
+    return default if default in VALID_CARD_THEMES else "tinted"
+
+
 def default_domain_studio_style(
     domain: str,
     *,
@@ -197,7 +245,7 @@ def default_domain_studio_style(
         "show_year": True,
         "show_rating": True,
         "include_synopsis": True,
-        "text_scroll_speed": "5",
+        "text_scroll_speed": "4",
         "card_hold_s": 0.9,
         "jacket_panorama": True,
         "marquee_panorama": bool(d_def["marquee_panorama"]),
@@ -227,12 +275,8 @@ def normalize_domain_studio_style(
     )
     src = {**base, **(raw if isinstance(raw, dict) else {})}
 
-    layout = str(src.get("card_layout") or base["card_layout"]).strip().lower()
-    if layout not in VALID_CARD_LAYOUTS:
-        layout = base["card_layout"]
-    theme = str(src.get("card_theme") or base["card_theme"]).strip().lower()
-    if theme not in VALID_CARD_THEMES:
-        theme = base["card_theme"]
+    layout = normalize_card_layout_token(src.get("card_layout"), default=base["card_layout"])
+    theme = normalize_card_theme_token(src.get("card_theme"), default=base["card_theme"])
     font = str(src.get("card_font") or base["card_font"]).strip().lower()
     if font not in VALID_CARD_FONTS:
         font = base["card_font"]
@@ -275,7 +319,7 @@ def normalize_domain_studio_style(
         "show_year": bool(src.get("show_year", True)),
         "show_rating": bool(src.get("show_rating", True)),
         "include_synopsis": bool(src.get("include_synopsis", True)),
-        "text_scroll_speed": str(src.get("text_scroll_speed") or "5").strip().lower() or "5",
+        "text_scroll_speed": normalize_scroll_speed_token(src.get("text_scroll_speed"), default="4"),
         "card_hold_s": hold_s,
         "jacket_panorama": bool(src.get("jacket_panorama", True)),
         "marquee_panorama": bool(src.get("marquee_panorama", base["marquee_panorama"])),

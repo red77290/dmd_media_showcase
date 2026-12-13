@@ -327,7 +327,7 @@ export async function requestBatchCardPreviewNow(cardLayoutOverride) {
 
   const w = clampIntInput('batch-width', 16, 512, 128);
   const h = clampIntInput('batch-height', 16, 512, 32);
-  const fps = clampIntInput('batch-fps', 6, 30, 15);
+  const fps = clampIntInput('batch-fps', 6, 60, 15);
   const activeLayoutBtn = document.querySelector('#batch-layout-grid .layout-card-btn.active');
   const layout = cardLayoutOverride || (activeLayoutBtn && activeLayoutBtn.dataset.layout) || 'classic_split';
 
