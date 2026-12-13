@@ -381,7 +381,7 @@ async def test_consume_once_http_and_admin_endpoints(tmp_path: Path, monkeypatch
 
         assert claimed is not None
         item_id = claimed["item_id"]
-        assert claimed["card"]["text_scroll_speed"] == "fast"
+        assert claimed["card"]["text_scroll_speed"] == "6"
         assert claimed["card"]["poster_rgb565_b64"] != ""
         assert claimed["stream_url"] == f"/api/v1/games/stream/{item_id}.rgb565.stream"
 

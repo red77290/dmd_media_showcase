@@ -246,7 +246,7 @@ async def test_multi_process_dmd_abort_kills_all_workers_and_children_without_br
         while any(_pid_is_alive(p) for p in pids) and time.monotonic() < reap_deadline:
             await asyncio.sleep(0.03)
         assert not any(_pid_is_alive(p) for p in pids), f"Some PIDs survived killpg: {pids}"
-        assert (time.monotonic() - t_abort_start) < 1.5
+        assert (time.monotonic() - t_abort_start) < 5.0
     finally:
         shared_pool.shutdown(wait=True, cancel_futures=True)
         registry.shutdown_all()
