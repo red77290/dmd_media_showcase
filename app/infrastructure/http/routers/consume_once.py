@@ -253,6 +253,7 @@ async def stream_consume_once_sequence(
     if claim_slot in co.state.client_configs and co.state.client_transports.get(claim_slot) != "HTTP":
         co.state.client_transports[claim_slot] = "MQTT+TCP"
     co.state.client_last_seen[claim_slot] = time.time()
+    co.state.mark_sync_stream_started(pkg, domain)
 
     from app.domain.dmd_media_metadata import DmdMediaMetadata
     from app.domain.entities import FilterCriteria

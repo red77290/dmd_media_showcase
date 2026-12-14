@@ -147,8 +147,9 @@ def render_card_rgb888_frames_sync(
         base_bg = Image.fromarray(wash_arr, mode="RGB")
 
     geom = compute_card_layout_geometry(layout, theme, width, height, init_poster)
+    use_1bit_fontmode = (font_style == "arcade_pixel") and not isinstance(font, ImageFont.FreeTypeFont)
     dummy_draw = ImageDraw.Draw(Image.new("RGB", (width, height)))
-    if font_style == "arcade_pixel":
+    if use_1bit_fontmode:
         dummy_draw.fontmode = "1"
 
     def _measure_w(txt: str) -> int:
@@ -236,7 +237,7 @@ def render_card_rgb888_frames_sync(
         if banner_mode == "static":
             sub = target_img.crop((box_x, crop_y0, box_x + box_w, crop_y1))
             bdraw = ImageDraw.Draw(sub)
-            if font_style == "arcade_pixel":
+            if use_1bit_fontmode:
                 bdraw.fontmode = "1"
             if clean_badge:
                 bdraw.rectangle([0, rel_y, raw_badge_w - 1, rel_y + pill_h - 1], fill=accent)
@@ -254,7 +255,7 @@ def render_card_rgb888_frames_sync(
 
         if banner_mode == "scroll_meta":
             pdraw = ImageDraw.Draw(target_img)
-            if font_style == "arcade_pixel":
+            if use_1bit_fontmode:
                 pdraw.fontmode = "1"
             pdraw.rectangle(
                 [box_x, box_y, box_x + raw_badge_w - 1, box_y + pill_h - 1],
@@ -266,7 +267,7 @@ def render_card_rgb888_frames_sync(
             if mw_avail > 2 and meta_bits:
                 msub = target_img.crop((mx0, crop_y0, mx0 + mw_avail, crop_y1))
                 mdraw = ImageDraw.Draw(msub)
-                if font_style == "arcade_pixel":
+                if use_1bit_fontmode:
                     mdraw.fontmode = "1"
                 cycle = max(1, meta_w + banner_sep_gap)
                 shift = b_scroll_px % cycle
@@ -279,7 +280,7 @@ def render_card_rgb888_frames_sync(
         full_w = max(4, box_w - (full_x - box_x))
         fsub = target_img.crop((full_x, crop_y0, full_x + full_w, crop_y1))
         fdraw = ImageDraw.Draw(fsub)
-        if font_style == "arcade_pixel":
+        if use_1bit_fontmode:
             fdraw.fontmode = "1"
         cycle = max(1, banner_unit_w + banner_sep_gap)
         shift = b_scroll_px % cycle
@@ -297,7 +298,7 @@ def render_card_rgb888_frames_sync(
     for idx in range(total_frames):
         canvas = base_bg.copy()
         draw = ImageDraw.Draw(canvas)
-        if font_style == "arcade_pixel":
+        if use_1bit_fontmode:
             draw.fontmode = "1"
 
         scroll_px = int(round((idx - hold_intro_frames) * px_per_frame)) if idx > hold_intro_frames else 0
@@ -322,7 +323,7 @@ def render_card_rgb888_frames_sync(
 
         strip = canvas.crop((geom.text_x, 0, geom.text_x + geom.text_w, height))
         sdraw = ImageDraw.Draw(strip)
-        if font_style == "arcade_pixel":
+        if use_1bit_fontmode:
             sdraw.fontmode = "1"
 
         if geom.top_y >= 0:

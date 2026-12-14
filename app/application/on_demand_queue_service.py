@@ -25,7 +25,6 @@ from app.application.sync_slot_rules import (
     resolve_donor_style_dmd_id,
     resolve_sync_board_profile_candidates,
     search_candidate_with_fallback,
-    strip_sync_suffix,
 )
 from app.config import settings
 from app.domain.entities import (
@@ -179,6 +178,7 @@ class OnDemandQueueService:
 
         await self.streamer.stop_stream(clean_id)
         if is_sync_dmd_id(clean_id) and not any(k[0] == clean_id for k in self.state.client_configs):
+            self.state.clear_sync_claimed_window(clean_id)
             for aid, apkg in list(self.state.active_packages.items()):
                 if apkg.dmd_id == clean_id:
                     self.state.active_packages.pop(aid, None)
@@ -480,6 +480,9 @@ class OnDemandQueueService:
         criteria = parse_criteria_fn(eff_domain, raw_merged, base_lang)
         not_mod = evaluate_if_none_match_short_circuit(
             req, eff_domain, criteria.systems, req_query, geometry, criteria
+        )
+        self.state.record_sync_client_activity(
+            target_slot_dmd_id, eff_domain, geometry, criteria, req_query, not_mod is not None
         )
         if not_mod is not None:
             return not_mod

@@ -801,6 +801,11 @@ console.log(JSON.stringify({{ finalMsg, jobId: job.job_id, eventCount: events.le
         assert snap_mob["succeeded_count"] == 2
         assert snap_mob["unacked_count"] == 2
 
+        # Pad spooled `.gif` files above the Linux loopback TCP window (~4 MB) so an early 128-byte
+        # disconnect deterministically aborts mid-stream before uvicorn's generator can drain to EOF.
+        for gf in (spool_dir / mob_job_id / "ready").rglob("*.gif"):
+            gf.write_bytes(gf.read_bytes() + (b"\x5a" * (6 * 1024 * 1024)))
+
         # Simulate aborted Wi-Fi download (read only first 128 bytes of stream.zip then close socket!)
         with urllib.request.urlopen(f"{base_url}/api/v1/batch-scraper/jobs/{mob_job_id}/stream.zip", timeout=10) as r:
             first_bytes = r.read(128)

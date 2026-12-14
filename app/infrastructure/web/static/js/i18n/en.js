@@ -223,6 +223,8 @@ export const I18N_EN = {
     queue_select_dmd: "Select a Target DMD above to inspect or control its live priority queue.",
     queue_empty: "Priority queue is currently empty — standard rotation active.",
     mode_badge_client: "Client",
+    mode_badge_frontend_sync: "Frontend Sync",
+    mode_badge_frontend_sync_id: "Frontend Sync • {id}",
     mode_badge_2a: "Server • 2A Hybrid",
     mode_badge_2b: "Server • 2B UDP",
     pill_paused: "⏸ Paused",

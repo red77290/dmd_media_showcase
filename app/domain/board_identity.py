@@ -100,6 +100,31 @@ def select_best_udp_ip(
     return "127.0.0.1"
 
 
+def extract_sync_board_badge_id(dmd_id: str, client_ip: str = "") -> str:
+    """
+    Derive a compact, human-readable per-board identifier for `FrontendSync` (`*_sync`) badges
+    so multiple DMDs synchronizing simultaneously are always visually distinct:
+    - `esp32_a4cf12_games_128x32_sync` -> `ESP32 #A4CF12`
+    - `rpi_9b03e1_games_256x64_sync`   -> `RPI #9B03E1`
+    - `esp32_games_128x32_sync` + LAN IP `192.168.1.54` -> `ESP32 • 192.168.1.54`
+    - Custom `cab_astro_sync` -> `CAB_ASTRO`
+    """
+    raw = str(dmd_id or "").strip()
+    match = PER_ENGINE_DMD_ID_RE.match(raw)
+    if match:
+        prefix = match.group("prefix").upper()
+        hwid = (match.group("hwid") or "").strip().upper()
+        if hwid:
+            return f"{prefix} #{hwid}"
+        if is_usable_physical_lan_ip(client_ip):
+            return f"{prefix} • {client_ip.strip()}"
+        return f"{prefix} • {match.group('geom').lower()}"
+    base = raw[:-5] if raw.lower().endswith("_sync") else raw
+    if is_usable_physical_lan_ip(client_ip) and base:
+        return f"{base.upper()} • {client_ip.strip()}"
+    return (base or "DMD").upper()
+
+
 @dataclass(frozen=True)
 class DmdBoardIdentity:
     """Immutable Value Object representing a normalized DMD client & physical board identity."""

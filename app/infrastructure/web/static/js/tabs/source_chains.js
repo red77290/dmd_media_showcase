@@ -13,6 +13,9 @@ export function renderSourceBadge(src, opts = {}) {
   const raw = String(src || '').trim();
   if (!raw || raw === 'none' || raw === 'unknown') return '';
   if (raw === 'studio_preview' && !opts.allowStudioPreview) return '';
+  if (raw === 'local_sd') {
+    return `<span class="pill ok source-pill" title="MicroSD">💾 MicroSD</span>`;
+  }
   if (raw.includes('+')) {
     return `<span class="pill source-pill aggregated" title="${esc(raw)}">🔗 ${esc(raw)}</span>`;
   }

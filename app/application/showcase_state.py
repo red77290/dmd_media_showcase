@@ -10,7 +10,6 @@ preview artifacts shared across cohesive Application Services (`ClientRegistrySe
 from __future__ import annotations
 
 import asyncio
-from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 import shutil
@@ -116,6 +115,9 @@ class ShowcaseRuntimeState:
 
     def __init__(self) -> None:
         self.client_configs: Dict[Tuple[str, DomainType], Tuple[PanelGeometry, FilterCriteria]] = {}
+        self.sync_client_configs: Dict[
+            Tuple[str, DomainType], Tuple[PanelGeometry, FilterCriteria]
+        ] = {}
         self.client_raw_configs: Dict[str, Dict[str, Any]] = {}
         self.client_udp_ips: Dict[str, str] = {}
         self.client_udp_ports: Dict[str, int] = {}
@@ -149,6 +151,62 @@ class ShowcaseRuntimeState:
         self.metrics = WorkerMetricsTracker()
         self._transcode_sem: Optional[DynamicAsyncLimiter] = None
         self._transcode_sem_loop: Optional[asyncio.AbstractEventLoop] = None
+
+    def record_sync_client_activity(
+        self,
+        dmd_id: str,
+        domain: DomainType,
+        geometry: PanelGeometry,
+        criteria: FilterCriteria,
+        query: str = "",
+        not_modified: bool = False,
+    ) -> None:
+        """Record a `FrontendSync` (`*_sync`) DMD slot for live Monitoring without arming `N+1` rotation."""
+        clean_id = str(dmd_id or "").strip()
+        lower_id = clean_id.lower()
+        if not clean_id or not lower_id.endswith("_sync") or lower_id.startswith("batch_"):
+            return
+        key = (clean_id, domain)
+        self.sync_client_configs[key] = (geometry, criteria)
+        self.client_transports.setdefault(key, "HTTP")
+        self.client_last_seen[key] = time.time()
+        self.client_online[clean_id] = True
+        clean_q = str(query or "").strip()
+        if not_modified and clean_q:
+            self.last_played_titles[key] = clean_q
+            self.last_played_sources[key] = "local_sd"
+
+    def mark_sync_stream_started(
+        self,
+        pkg: PreparedShowcasePackage,
+        domain: DomainType,
+    ) -> None:
+        """Promote a `FrontendSync` (`*_sync`) package from `ready` to `playing` when its stream begins."""
+        dmd_id = str(pkg.dmd_id or "").strip()
+        if not dmd_id.lower().endswith("_sync") or dmd_id.lower().startswith("batch_"):
+            return
+        key = (dmd_id, domain)
+        now_ts = time.time()
+        pkg.consumed = True
+        self.last_played_titles[key] = pkg.card.title
+        self.last_played_sources[key] = pkg.card.source_used or pkg.candidate.source_id or ""
+        self.client_last_seen[key] = now_ts
+        self.last_claimed_until[key] = now_ts + max(
+            8.0, float(pkg.card.stream_duration_s or 0.0) + 4.0
+        )
+        for entry in (self.priority_queues.get(dmd_id) or ()):
+            if entry.package is pkg or (
+                entry.package is not None and entry.package.item_id == pkg.item_id
+            ):
+                entry.status = "playing"
+
+    def clear_sync_claimed_window(self, dmd_id: str) -> None:
+        """Clear active playing windows for a `*_sync` slot when its queue is cleared or stopped."""
+        clean_id = str(dmd_id or "").strip()
+        if not clean_id.lower().endswith("_sync"):
+            return
+        for key in [k for k in list(self.last_claimed_until.keys()) if k[0] == clean_id]:
+            self.last_claimed_until.pop(key, None)
 
     def get_transcode_semaphore(self) -> DynamicAsyncLimiter:
         loop = asyncio.get_running_loop()
@@ -350,6 +408,9 @@ class ShowcaseRuntimeState:
 
         for key in [k for k in list(self.client_configs.keys()) if k[0] == clean_id]:
             self.client_configs.pop(key, None)
+            purged_count += 1
+        for key in [k for k in list(self.sync_client_configs.keys()) if k[0] == clean_id]:
+            self.sync_client_configs.pop(key, None)
             purged_count += 1
         for state_map in (
             self.client_transports,

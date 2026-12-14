@@ -8,17 +8,23 @@ telemetry inspection, read-only Mode 1 live profile synthesis, and `hello` hands
 from __future__ import annotations
 
 import copy
-import re
 import time
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Set, Tuple
 
 from app.application.concurrency import AsyncTaskSupervisor
 from app.application.criteria_parser import parse_domain_criteria
 from app.application.showcase_state import ShowcaseRuntimeState
+from app.application.sync_slot_rules import (
+    is_sync_dmd_id,
+    resolve_sync_board_profile_candidates,
+    strip_sync_suffix,
+)
 from app.config import settings
 from app.domain.board_identity import (
     PER_ENGINE_DMD_ID_RE,
     canonical_dmd_board_key,
+    extract_sync_board_badge_id,
+    is_usable_physical_lan_ip,
     select_best_udp_ip,
 )
 from app.domain.entities import DomainType, FilterCriteria, PanelGeometry
@@ -48,7 +54,8 @@ class ClientRegistryService:
     def distinct_board_keys(self) -> Set[str]:
         keys = {
             canonical_dmd_board_key(dmd_id, self.state.client_udp_ips.get(dmd_id, ""))
-            for (dmd_id, _dom) in self.state.client_configs
+            for (dmd_id, _dom) in list(self.state.client_configs.keys())
+            + list(self.state.sync_client_configs.keys())
         }
         for prof in self.profile_store.list_profiles():
             if prof.get("config_source") == "server" and (
@@ -92,7 +99,10 @@ class ClientRegistryService:
         self.state.client_last_seen[key] = time.time()
         ip = str(client_ip or "").strip()
         if ip and ip not in ("0.0.0.0", "unknown", "testclient"):
-            self.state.client_udp_ips.setdefault(dmd_id, ip)
+            if is_usable_physical_lan_ip(ip):
+                self.state.client_udp_ips[dmd_id] = ip
+            else:
+                self.state.client_udp_ips.setdefault(dmd_id, ip)
 
     def resolve_target_slot_dmd_id(self, dmd_id: str, domain: DomainType) -> str:
         """
@@ -129,21 +139,47 @@ class ClientRegistryService:
         self,
         queue_length_fn: Callable[[str], int],
     ) -> List[Dict[str, Any]]:
-        """Return a summary of registered DMD clients, persisted server profiles, and queue slots."""
+        """Return a summary of registered DMD clients, FrontendSync slots, persisted server profiles, and queue slots."""
         out: List[Dict[str, Any]] = []
         now = time.time()
         profiles_by_id = {p["dmd_id"]: p for p in self.profile_store.list_profiles()}
         seen_dmd_ids: Set[str] = set()
 
-        for (dmd_id, domain), (geom, crit) in sorted(self.state.client_configs.items()):
+        combined_slots: List[
+            Tuple[Tuple[str, DomainType], Tuple[PanelGeometry, FilterCriteria]]
+        ] = list(sorted(self.state.client_configs.items()))
+        seen_slot_keys = set(self.state.client_configs.keys())
+        for sync_key, sync_pair in sorted(self.state.sync_client_configs.items()):
+            if sync_key not in seen_slot_keys and not sync_key[0].lower().startswith("batch_"):
+                combined_slots.append((sync_key, sync_pair))
+                seen_slot_keys.add(sync_key)
+
+        for (dmd_id, domain), (geom, crit) in combined_slots:
             seen_dmd_ids.add(dmd_id)
             key = (dmd_id, domain)
+            is_frontend_sync = is_sync_dmd_id(dmd_id)
             prof = profiles_by_id.get(dmd_id)
+            parent_prof = None
+            if prof is None and is_frontend_sync:
+                for cand_pid in resolve_sync_board_profile_candidates(dmd_id, ""):
+                    if cand_pid in profiles_by_id:
+                        parent_prof = profiles_by_id[cand_pid]
+                        break
+            q_entries = [
+                qe
+                for qe in (self.state.priority_queues.get(dmd_id) or ())
+                if qe.domain == domain
+            ]
             ready_pkg = self.state.ready_packages.get(key)
             if ready_pkg is None and dmd_id in self.state.director_prefetched:
                 pf = self.state.director_prefetched[dmd_id]
                 if pf.domain == domain:
                     ready_pkg = pf
+            if ready_pkg is None:
+                for qe in q_entries:
+                    if qe.status == "ready" and qe.package is not None:
+                        ready_pkg = qe.package
+                        break
             standby_pkg = self.state.standby_packages.get(key)
             prep_task = self.state.prep_tasks.get(key) or self.state.director_prefetch_tasks.get(
                 dmd_id
@@ -156,6 +192,11 @@ class ClientRegistryService:
                 ),
                 None,
             )
+            if consumed_pkg is None:
+                for qe in q_entries:
+                    if qe.status == "playing" and qe.package is not None:
+                        consumed_pkg = qe.package
+                        break
             stream_meta = (
                 self.streamer.get_active_stream(dmd_id)
                 if hasattr(self.streamer, "get_active_stream")
@@ -196,16 +237,25 @@ class ClientRegistryService:
                 else ""
             )
             preparing_source = self.state.preparing_sources.get(key, "")
-            if not preparing_source:
-                for q_entry in self.state.priority_queues.get(dmd_id) or ():
+            preparing_title = ""
+            is_q_preparing = False
+            for q_entry in q_entries:
+                if q_entry.status in ("queued", "preparing") or AsyncTaskSupervisor.is_task_live(
+                    q_entry.prep_task
+                ):
+                    is_q_preparing = True
+                    if not preparing_title:
+                        preparing_title = (
+                            q_entry.candidate.title
+                            if q_entry.candidate.id != "pending" and q_entry.candidate.title
+                            else q_entry.raw_query
+                        )
                     if (
-                        q_entry.domain == domain
-                        and q_entry.status == "preparing"
+                        not preparing_source
                         and q_entry.candidate.id != "pending"
                         and q_entry.candidate.source_id
                     ):
                         preparing_source = q_entry.candidate.source_id
-                        break
             last_seen = self.state.client_last_seen.get(key)
             q_len = queue_length_fn(dmd_id)
             cfg_source = str(
@@ -218,12 +268,36 @@ class ClientRegistryService:
                 if prof
                 else (not crit.render_card_in_stream)
             )
+            resolved_ip = (
+                self.state.client_udp_ips.get(dmd_id)
+                or (
+                    self.state.client_udp_ips.get(strip_sync_suffix(dmd_id))
+                    if is_frontend_sync
+                    else ""
+                )
+                or (str(prof.get("udp_ip") or "") if prof else "")
+                or (str(parent_prof.get("udp_ip") or "") if parent_prof else "")
+            )
+            sync_ident = (
+                extract_sync_board_badge_id(dmd_id, resolved_ip) if is_frontend_sync else ""
+            )
+            if prof:
+                disp_name = str(prof.get("display_name") or dmd_id)
+            elif parent_prof and parent_prof.get("display_name") and parent_prof.get(
+                "display_name"
+            ) != parent_prof.get("dmd_id"):
+                disp_name = f"{parent_prof['display_name']} ({sync_ident})"
+            else:
+                disp_name = dmd_id
+
             out.append(
                 {
                     "dmd_id": dmd_id,
-                    "display_name": str(prof.get("display_name") or dmd_id) if prof else dmd_id,
+                    "display_name": disp_name,
                     "domain": domain,
                     "config_source": cfg_source,
+                    "is_frontend_sync": is_frontend_sync,
+                    "sync_ident": sync_ident,
                     "supports_local_card": supports_local_card,
                     "always_stream_udp": bool(prof.get("always_stream_udp", False))
                     if prof
@@ -232,12 +306,15 @@ class ClientRegistryService:
                     "online": self.state.client_online.get(dmd_id, True),
                     "transport": self.state.client_transports.get(
                         key,
-                        "UDP-PASSIVE"
-                        if (cfg_source == "server" and not supports_local_card)
-                        else "MQTT+TCP",
+                        "HTTP"
+                        if is_frontend_sync
+                        else (
+                            "UDP-PASSIVE"
+                            if (cfg_source == "server" and not supports_local_card)
+                            else "MQTT+TCP"
+                        ),
                     ),
-                    "client_ip": self.state.client_udp_ips.get(dmd_id)
-                    or (str(prof.get("udp_ip") or "") if prof else ""),
+                    "client_ip": resolved_ip,
                     "udp_port": self.state.client_udp_ports.get(
                         dmd_id, int(prof.get("udp_port") or 4210) if prof else 4210
                     ),
@@ -262,8 +339,9 @@ class ClientRegistryService:
                     "ready_source": ready_source,
                     "standby_title": standby_pkg.card.title if standby_pkg else None,
                     "standby_source": standby_source,
-                    "preparing": AsyncTaskSupervisor.is_task_live(prep_task),
+                    "preparing": AsyncTaskSupervisor.is_task_live(prep_task) or is_q_preparing,
                     "preparing_source": preparing_source,
+                    "preparing_title": preparing_title,
                     "queue_length": q_len,
                     "last_seen_ago_s": int(max(0.0, now - last_seen)) if last_seen else None,
                 }
@@ -339,7 +417,11 @@ class ClientRegistryService:
         prof = self.profile_store.get_profile(clean_id)
         if prof is not None and prof.get("config_source") == "server":
             return False
-        if any(cid == clean_id for (cid, _dom) in self.state.client_configs):
+        if any(
+            cid == clean_id
+            for (cid, _dom) in list(self.state.client_configs.keys())
+            + list(self.state.sync_client_configs.keys())
+        ):
             return True
         for sess, _ip in extra_http_sessions or []:
             cid = str(
@@ -373,14 +455,21 @@ class ClientRegistryService:
             ]
         ] = []
 
-        for (cid, dom), (geom, crit) in sorted(self.state.client_configs.items()):
+        source_map = (
+            self.state.sync_client_configs
+            if is_sync_dmd_id(clean_id)
+            else self.state.client_configs
+        )
+        for (cid, dom), (geom, crit) in sorted(source_map.items()):
             if cid in self.state.server_managed_ids:
                 continue
             p_existing = profiles_by_id.get(cid)
             if p_existing is not None and p_existing.get("config_source") == "server":
                 continue
             ip = self.state.client_udp_ips.get(cid, "")
-            tr = self.state.client_transports.get((cid, dom), "MQTT+TCP")
+            tr = self.state.client_transports.get(
+                (cid, dom), "HTTP" if is_sync_dmd_id(cid) else "MQTT+TCP"
+            )
             raw_p = self.state.client_raw_configs.get(cid)
             all_entries.append((cid, dom, geom, crit, tr, ip, raw_p))
 

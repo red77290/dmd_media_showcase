@@ -176,9 +176,13 @@ async def purge_dmd_client_and_retained_topics(dmd_id: str) -> Dict[str, Any]:
 
 
 @router.get("/api/v1/clients/{dmd_id}/queue", tags=["On-Demand & Voice Assistant"])
-async def get_dmd_priority_queue(dmd_id: str) -> Dict[str, Any]:
+async def get_dmd_priority_queue(dmd_id: str, request: Request) -> Dict[str, Any]:
     """Inspect the active On-Demand priority queue (`queued`, `preparing`, `ready`, `playing`) for `dmd_id`."""
-    items = get_orchestrator().list_queue(dmd_id)
+    co = get_orchestrator()
+    if dmd_id.strip().lower().endswith("_sync") and not dmd_id.strip().lower().startswith("batch_"):
+        peer_ip = request.client.host if request.client else None
+        co.record_http_client(dmd_id.strip(), "games", client_ip=peer_ip)
+    items = co.list_queue(dmd_id)
     return {"dmd_id": dmd_id, "count": len(items), "items": items}
 
 
@@ -186,6 +190,7 @@ async def get_dmd_priority_queue(dmd_id: str) -> Dict[str, Any]:
 async def add_to_dmd_priority_queue(
     dmd_id: str,
     req: QueueAddRequest,
+    request: Request,
 ) -> Dict[str, Any]:
     """
     Add a media item to `dmd_id`'s On-Demand priority queue (`mode='enqueue_next'`) or play it immediately
@@ -194,6 +199,9 @@ async def add_to_dmd_priority_queue(
     - Direct 1-shot lookup via `{domain, query, systems, lang, mark_seen}` (ready for `FrontendSync` & webhooks).
     """
     co = get_orchestrator()
+    if dmd_id.strip().lower().endswith("_sync") and not dmd_id.strip().lower().startswith("batch_"):
+        peer_ip = request.client.host if request.client else None
+        co.record_http_client(dmd_id.strip(), getattr(req, "domain", "games"), client_ip=peer_ip)
     try:
         item = await co.enqueue_on_demand(dmd_id, req)
     except ValueError as exc:
@@ -214,6 +222,7 @@ async def add_to_dmd_priority_queue(
 async def add_to_dmd_priority_queue_async(
     dmd_id: str,
     req: QueueAddRequest,
+    request: Request,
 ) -> Dict[str, Any]:
     """
     Non-blocking asynchronous On-Demand enqueue endpoint (`202 Accepted` in `< 3 ms`).
@@ -223,6 +232,9 @@ async def add_to_dmd_priority_queue_async(
       immediately with `status='preparing'`.
     """
     co = get_orchestrator()
+    if dmd_id.strip().lower().endswith("_sync") and not dmd_id.strip().lower().startswith("batch_"):
+        peer_ip = request.client.host if request.client else None
+        co.record_http_client(dmd_id.strip(), getattr(req, "domain", "games"), client_ip=peer_ip)
     async_req = req.model_copy(update={"async_prepare": True})
     try:
         item = await co.enqueue_on_demand(dmd_id, async_req)

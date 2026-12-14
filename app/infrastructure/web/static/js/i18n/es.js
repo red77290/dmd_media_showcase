@@ -223,6 +223,8 @@ export const I18N_ES = {
     queue_select_dmd: "Selecciona un DMD Destino arriba para ver o controlar su cola prioritaria.",
     queue_empty: "La cola prioritaria está vacía — rotación estándar activa.",
     mode_badge_client: "Cliente",
+    mode_badge_frontend_sync: "Sincro Frontend",
+    mode_badge_frontend_sync_id: "Sincro Frontend • {id}",
     mode_badge_2a: "Servidor • 2A Híbrido",
     mode_badge_2b: "Servidor • 2B UDP",
     pill_paused: "⏸ Pausado",
