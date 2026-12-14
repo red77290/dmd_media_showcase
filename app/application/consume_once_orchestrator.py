@@ -469,6 +469,9 @@ class ConsumeOnceOrchestrator:
         }
 
     async def control_client(self, dmd_id: str, action: str) -> Dict[str, Any]:
+        if str(action or "").strip().lower() == "stop" and str(dmd_id or "").strip().lower().endswith("_sync"):
+            self.transcoder.abort_conversions_for_dmd(dmd_id)
+            await self.queue.clear_dmd_queue(dmd_id)
         return await self.director.control_client(dmd_id, action)
 
     def _next_playlist_slot_criteria(

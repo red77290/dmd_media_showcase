@@ -176,7 +176,12 @@ export function renderClients(clients) {
     const ipInfo = (c.client_ip ? `${esc(c.client_ip)} • ${esc(transport)}` : esc(transport)) + esc(seenSuffix);
     const cfgSrc = c.config_source || 'client';
     let modeBadge = `<span class="pill info">${esc(t('mode_badge_client'))}</span>`;
-    if (cfgSrc === 'server') {
+    if (c.is_frontend_sync) {
+      const syncLabel = c.sync_ident
+        ? t('mode_badge_frontend_sync_id', {id: c.sync_ident})
+        : t('mode_badge_frontend_sync');
+      modeBadge = `<span class="pill ok" title="${esc(c.dmd_id)}">🕹️ ${esc(syncLabel)}</span>`;
+    } else if (cfgSrc === 'server') {
       modeBadge = c.supports_local_card === false
         ? `<span class="pill ok">${esc(t('mode_badge_2b'))}</span>`
         : `<span class="pill warn">${esc(t('mode_badge_2a'))}</span>`;
@@ -200,19 +205,25 @@ export function renderClients(clients) {
       const prevTitle = c.last_played_title || c.active_title;
       playingCell = `<div class="slot-cell-stack"><span class="last-played slot-pill" title="${esc(prevTitle)}">↺ ${esc(prevTitle)}</span>${renderSourceBadge(c.last_played_source || c.playing_source)}</div>`;
     }
+    const prepLabel = c.preparing_title
+      ? `${t('pill_preparing')} ${c.preparing_title}`
+      : t('pill_preparing');
     const readyCell = c.ready_title
       ? `<div class="slot-cell-stack"><span class="pill ok slot-pill" title="${esc(c.ready_title)}">✓ ${esc(c.ready_title)}</span>${renderSourceBadge(c.ready_source)}</div>`
       : (c.preparing
-        ? `<div class="slot-cell-stack"><span class="pill warn slot-pill">${esc(t('pill_preparing'))}</span>${renderSourceBadge(c.preparing_source)}</div>`
+        ? `<div class="slot-cell-stack"><span class="pill warn slot-pill" title="${esc(prepLabel)}">${esc(prepLabel)}</span>${renderSourceBadge(c.preparing_source)}</div>`
         : '—');
     const standbyCell = c.standby_title
       ? `<div class="slot-cell-stack"><span class="pill info slot-pill" title="${esc(c.standby_title)}">✓ ${esc(c.standby_title)}</span>${renderSourceBadge(c.standby_source)}</div>`
       : (c.ready_title && c.preparing
-        ? `<div class="slot-cell-stack"><span class="pill warn slot-pill">${esc(t('pill_preparing'))}</span>${renderSourceBadge(c.preparing_source)}</div>`
+        ? `<div class="slot-cell-stack"><span class="pill warn slot-pill" title="${esc(prepLabel)}">${esc(prepLabel)}</span>${renderSourceBadge(c.preparing_source)}</div>`
         : '—');
     const safeId = esc(c.dmd_id).replace(/'/g, "\\'");
+    const primaryAct = c.is_frontend_sync ? 'stop' : 'skip';
+    const primaryIcon = c.is_frontend_sync ? '⏹' : '⏭';
     const pauseAct = c.paused ? 'resume' : 'pause';
     const pauseIcon = c.paused ? '▶' : '⏸';
+    const pauseHideAttr = c.is_frontend_sync ? ' style="display:none"' : '';
     return `
       <tr>
         <td class="dmd-id-cell">
@@ -229,8 +240,8 @@ export function renderClients(clients) {
         <td class="actions-cell">
           <div class="client-actions">
             <button type="button" class="secondary mini-btn" title="${esc(t('btn_tip_profile'))}" onclick="openProfileEditor('${safeId}')">⚙️</button>
-            <button type="button" class="secondary mini-btn" title="${esc(t('btn_tip_skip'))}" onclick="controlDmd('${safeId}', 'skip')">⏭</button>
-            <button type="button" class="secondary mini-btn" title="${esc(t('btn_tip_pause'))}" onclick="controlDmd('${safeId}', '${pauseAct}')">${pauseIcon}</button>
+            <button type="button" class="secondary mini-btn" title="${esc(t('btn_tip_skip'))}" onclick="controlDmd('${safeId}', '${primaryAct}')">${primaryIcon}</button>
+            <button type="button" class="secondary mini-btn"${pauseHideAttr} title="${esc(t('btn_tip_pause'))}" onclick="controlDmd('${safeId}', '${pauseAct}')">${pauseIcon}</button>
             <button type="button" class="secondary mini-btn" title="${esc(t('btn_tip_queue'))}" onclick="jumpToQueueStudio('${safeId}')">🎯</button>
             <button type="button" class="secondary mini-btn" title="${esc(t('btn_tip_studio'))}" onclick="openStudioForDmd('${safeId}')">🎨</button>
             <button type="button" class="danger mini-btn" title="${esc(t('btn_tip_purge_dmd'))}" onclick="purgeDmdClient('${safeId}')">✕</button>

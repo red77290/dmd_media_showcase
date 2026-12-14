@@ -223,6 +223,8 @@ export const I18N_FR = {
     queue_select_dmd: "Sélectionne un DMD Cible ci-dessus pour inspecter ou piloter sa file prioritaire.",
     queue_empty: "La file prioritaire est vide — rotation automatique active.",
     mode_badge_client: "Client",
+    mode_badge_frontend_sync: "Synchro Frontend",
+    mode_badge_frontend_sync_id: "Synchro Frontend • {id}",
     mode_badge_2a: "Serveur • 2A Hybride",
     mode_badge_2b: "Serveur • 2B UDP",
     pill_paused: "⏸ En pause",
