@@ -872,3 +872,10 @@ def test_french_accents_ligatures_html_entities_and_nfd_render_crisp_pixel_glyph
     assert int(f0[11:14, :, :].max()) > 200
     assert int(f0[30:32, :, :].max()) > 180
 
+    # 3. Romanized Japanese macrons (`Hadōken`, `Shōryūken`, `Ryū`) and non-breaking hyphens (`\u2011`)
+    #    must fold cleanly to `cp1252` so Western arcade synopses stay on crisp `arcade_pixel` instead of 9px CJK TTF
+    macron_sample = sanitize_card_text("Street\u2011Fighter Alpha 3 : Ry\u016b lance un Had\u014dken \u2605 \u2192 KO !")
+    assert macron_sample == "Street-Fighter Alpha 3 : Ryu lance un Hadoken * -> KO !"
+    macron_font = load_card_font(macron_sample, size=9, font_style="arcade_pixel")
+    assert not isinstance(macron_font, ImageFont.FreeTypeFont)
+

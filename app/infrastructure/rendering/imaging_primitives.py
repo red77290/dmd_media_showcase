@@ -293,10 +293,25 @@ def sanitize_card_text(text: str) -> str:
         "\u201c": '"',
         "\u201d": '"',
         "\u201e": '"',
+        "\u2010": "-",
+        "\u2011": "-",
+        "\u2012": "-",
         "\u2013": "-",
         "\u2014": "-",
+        "\u2015": "-",
         "\u2212": "-",
+        "\ufe58": "-",
+        "\ufe63": "-",
+        "\uff0d": "-",
         "\u2026": "...",
+        "\u2605": "*",
+        "\u2606": "*",
+        "\u2192": "->",
+        "\u2190": "<-",
+        "\u0142": "l",
+        "\u0141": "L",
+        "\u0111": "d",
+        "\u0110": "D",
         "\u00a0": " ",
         "\u202f": " ",
         "\u2009": " ",
@@ -312,8 +327,23 @@ def sanitize_card_text(text: str) -> str:
     }
     for k, v in replacements.items():
         cleaned = cleaned.replace(k, v)
-    cleaned = "".join(ch for ch in cleaned if unicodedata.combining(ch) == 0)
-    return " ".join(cleaned.split())
+    out_chars = []
+    for ch in cleaned:
+        if unicodedata.combining(ch) != 0:
+            continue
+        if can_encode_cp1252(ch):
+            out_chars.append(ch)
+        else:
+            # Fold Latin-Extended diacritics (`Hadōken`, `Shōryūken`, `Ryū`, `Ōkami`, `č`, `š`) to crisp `cp1252`
+            # base letters while keeping real CJK / Cyrillic / Arabic characters intact for Unicode fallback.
+            decomposed = "".join(
+                c for c in unicodedata.normalize("NFKD", ch) if unicodedata.combining(c) == 0
+            )
+            if decomposed and can_encode_cp1252(decomposed):
+                out_chars.append(decomposed)
+            else:
+                out_chars.append(ch)
+    return " ".join("".join(out_chars).split())
 
 
 def load_card_font(
